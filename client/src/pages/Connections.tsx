@@ -149,6 +149,8 @@ export function ConnectionsPage() {
   }
 
   const items = list.data?.items ?? [];
+  const readyCount = items.filter((item) => item.status === 'configured').length;
+  const attentionCount = items.filter((item) => item.status === 'error' || item.lastErrorMessage).length;
 
   return (
     <Page
@@ -160,6 +162,19 @@ export function ConnectionsPage() {
         </Button>
       }
     >
+      <div className="dashboard-hero mb-5 grid gap-5 p-5 sm:grid-cols-[1fr_auto] sm:p-7">
+        <div>
+          <p className="dashboard-kicker">Integration control plane</p>
+          <h2 className="mt-2 text-2xl">Know what can safely move data.</h2>
+          <p className="mt-2 max-w-2xl text-sm text-ink-muted">
+            Connections are the trust boundary for every sync job. Verify endpoints here before you let automation run.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-3 self-start sm:min-w-56">
+          <div className="dashboard-mini-stat"><span>Ready</span><strong>{readyCount}</strong></div>
+          <div className="dashboard-mini-stat"><span>Attention</span><strong>{attentionCount}</strong></div>
+        </div>
+      </div>
       <Card bodyClassName="p-0">
         {list.isPending ? (
           <TableSkeleton rows={4} columns={5} />

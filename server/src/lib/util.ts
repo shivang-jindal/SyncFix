@@ -69,3 +69,16 @@ export function chunk<T>(items: readonly T[], size: number): T[][] {
   for (let i = 0; i < items.length; i += size) output.push(items.slice(i, i + size));
   return output;
 }
+
+/**
+ * Field names stored on a schema-drift issue. The payload is redacted JSON,
+ * so it is only trusted after the shape check: an older issue may have no
+ * field list at all, and that must read as "none known", never crash.
+ */
+export function unknownFieldsFromPayload(
+  payload: Record<string, unknown> | null | undefined,
+): string[] {
+  const value = payload?.unknownFields;
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is string => typeof entry === 'string');
+}

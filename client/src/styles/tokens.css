@@ -21,3 +21,9 @@ html[data-theme='dark'] {
   --color-brand-50: #202f60; --color-brand-100: #2b407b; --color-brand-700: #9db5ff; --color-brand-800: #c9d6ff;
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
+.dashboard-hero { border: 1px solid var(--color-line-strong); background: linear-gradient(135deg, #fff, #edf1ff); box-shadow: 4px 4px 0 rgb(32 36 58 / .1); }
+.dashboard-kicker { color: var(--color-brand-700); font-size: .7rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.dashboard-mini-stat { border: 1px solid var(--color-line-strong); background: var(--color-surface-raised); padding: .75rem; }
+.dashboard-mini-stat span { display: block; color: var(--color-ink-muted); font-size: .7rem; text-transform: uppercase; }
+.dashboard-mini-stat strong { display: block; margin-top: .25rem; font-size: 1.5rem; }
+html[data-theme='dark'] .dashboard-hero { background: linear-gradient(135deg, #1b2435, #202f60); }

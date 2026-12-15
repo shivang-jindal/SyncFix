@@ -194,6 +194,28 @@ export interface SchemaDriftSummary {
   lastRunId: string | null;
 }
 
+/**
+ * One open (or acknowledged) schema-drift finding. Drift is recorded as an
+ * issue, so the dashboard reads the same persisted evidence the issue queue
+ * shows - it never re-guesses from a live connection.
+ */
+export interface SchemaDriftEntry {
+  issueId: string;
+  syncJobId: string;
+  syncJobName: string;
+  status: IssueStatus;
+  severity: IssueSeverity;
+  /** Field names the source returned that no mapping covers. */
+  unknownFields: string[];
+  safeMessage: string;
+  attemptCount: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  lastRunId: string | null;
+  resolvedAt: string | null;
+  resolutionReason: string | null;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Runs                                                                       */
 /* -------------------------------------------------------------------------- */
@@ -270,6 +292,27 @@ export interface RepairAttemptView {
   errorCode: string | null;
   resultSummary: Record<string, unknown> | null;
   initiatedBy: string | null;
+}
+
+/**
+ * One row of the organization-wide repair audit trail. Unlike
+ * `RepairAttemptView` it also carries the issue and job it belongs to, so the
+ * activity view can be filtered and read without opening each issue.
+ */
+export interface RepairActivityItem {
+  id: string;
+  issueId: string;
+  issueType: IssueType;
+  syncJobId: string;
+  syncJobName: string;
+  action: string;
+  status: string;
+  startedAt: string;
+  finishedAt: string | null;
+  errorCode: string | null;
+  safeMessage: string | null;
+  resultSummary: Record<string, unknown> | null;
+  initiatedByName: string | null;
 }
 
 export interface IssueDetail extends IssueListItem {

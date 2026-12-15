@@ -7,19 +7,23 @@
  * original issue and run (Part D / D5.8).
  */
 
-import { and, eq, sql } from 'drizzle-orm';
+import { and, count, desc, eq, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 
 import {
   DESTRUCTIVE_REPAIR_PHRASE,
+  type ConflictDecision,
+  type ConflictResolutionResult,
   type IssueSeverity,
+  type Paginated,
+  type RepairActivityItem,
   type RepairContext,
   type RepairKind,
   type RepairResult,
 } from '@syncfix/shared';
 
 import type { AppDatabase } from '../db/client.js';
-import { repairAttempts, syncIssues, syncRuns } from '../db/schema.js';
+import { repairAttempts, syncIssues, syncJobs, syncRecords, syncRuns, users } from '../db/schema.js';
 import { forbidden, unprocessable } from '../errors.js';
 import type { AuditService } from './audit.service.js';
 import type { IssueService } from './issue.service.js';
@@ -279,6 +283,295 @@ export class RepairService {
   }
 
   /* ---------------------------------------------------------------------- */
+  /* Conflict resolution                                                     */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * Settles one conflict issue with an explicit decision.
+   *
+   * - `accept_source` re-runs only this record with a source-wins override, so
+   *   the idempotent destination upsert happens exactly as a normal write.
+   * - `keep_destination` writes nothing; the record is marked skipped so an
+   *   unchanged source does not reopen the same conflict on the next run.
+   */
+  async resolveConflict(input: {
+    ctx: RepairContext;
+    issueId: string;
+    decision: ConflictDecision;
+    note?: string;
+  }): Promise<ConflictResolutionResult> {
+    const issue = await this.issues.requireOwned(input.ctx.organizationId, input.issueId);
+    if (issue.issueType !== 'conflict') {
+      throw unprocessable('Only conflict issues can be settled from the conflict workspace.');
+    }
+    if (issue.status === 'resolved' || issue.status === 'skipped') {
+      const rejected = await this.reject(
+        input.ctx,
+        'resolve',
+        issue.id,
+        `This issue is already ${issue.status}.`,
+      );
+      return { ...rejected, decision: input.decision, wroteToDestination: false };
+    }
+    if (!issue.recordKey) {
+      throw unprocessable('This conflict is not attached to a single record, so it cannot be settled here.');
+    }
+
+    if (input.decision === 'keep_destination') {
+      const attemptId = await this.begin(
+        input.ctx.organizationId,
+        issue.id,
+        input.ctx.actorUserId,
+        'resolve',
+      );
+      await this.db
+        .update(syncRecords)
+        .set({ status: 'skipped', updatedAt: new Date() })
+        .where(
+          and(
+            eq(syncRecords.organizationId, input.ctx.organizationId),
+            eq(syncRecords.syncJobId, issue.syncJobId),
+            eq(syncRecords.sourceRecordKey, issue.recordKey),
+          ),
+        );
+      const reason = `Kept the destination value${input.note ? `: ${input.note}` : ''}. Nothing was written to the destination.`;
+      await this.issues.markResolved({
+        organizationId: input.ctx.organizationId,
+        issueId: issue.id,
+        actorUserId: input.ctx.actorUserId,
+        reason,
+        requestId: input.ctx.requestId,
+      });
+      await this.finish(
+        input.ctx.organizationId,
+        attemptId,
+        'succeeded',
+        { decision: input.decision, wroteToDestination: false, note: input.note ?? null },
+        null,
+      );
+      return {
+        attemptId,
+        status: 'succeeded',
+        message: 'Kept the destination value. The issue is resolved and nothing was written.',
+        runId: issue.syncRunId,
+        decision: input.decision,
+        wroteToDestination: false,
+      };
+    }
+
+    const job = await this.jobs.requireOwned(input.ctx.organizationId, issue.syncJobId);
+    const attemptId = await this.begin(
+      input.ctx.organizationId,
+      issue.id,
+      input.ctx.actorUserId,
+      'retry',
+    );
+    await this.issues.setRetrying(input.ctx.organizationId, issue.id);
+
+    try {
+      const outcome = await this.engine.execute({
+        organizationId: input.ctx.organizationId,
+        jobId: job.id,
+        trigger: 'repair',
+        dryRun: false,
+        actorUserId: input.ctx.actorUserId,
+        requestId: input.ctx.requestId,
+        onlyRecordKey: issue.recordKey,
+        conflictOverride: 'source_wins',
+      });
+      const written = outcome.counts.created + outcome.counts.updated;
+      const summary = {
+        decision: input.decision,
+        runId: outcome.runId,
+        status: outcome.status,
+        written,
+        failed: outcome.counts.failed,
+        note: input.note ?? null,
+      };
+
+      if (outcome.counts.failed === 0 && written > 0) {
+        await this.finish(input.ctx.organizationId, attemptId, 'succeeded', summary, null);
+        await this.issues.markResolved({
+          organizationId: input.ctx.organizationId,
+          issueId: issue.id,
+          actorUserId: input.ctx.actorUserId,
+          reason: `Accepted the source value${input.note ? `: ${input.note}` : ''}. The destination write was confirmed.`,
+          requestId: input.ctx.requestId,
+        });
+        return {
+          attemptId,
+          status: 'succeeded',
+          message: 'The source value was written to the destination and the conflict is resolved.',
+          runId: outcome.runId,
+          decision: input.decision,
+          wroteToDestination: true,
+        };
+      }
+
+      await this.finish(input.ctx.organizationId, attemptId, 'failed', summary, {
+        code: outcome.errorCode ?? 'conflict_write_failed',
+        message: outcome.safeMessage ?? 'The source value was not written to the destination.',
+      });
+      await this.issues.setStatus(input.ctx.organizationId, issue.id, 'open');
+      return {
+        attemptId,
+        status: 'failed',
+        message:
+          outcome.safeMessage ??
+          'The source value was not written to the destination. The conflict stays open.',
+        runId: outcome.runId,
+        decision: input.decision,
+        wroteToDestination: written > 0,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'The conflict repair failed.';
+      await this.finish(
+        input.ctx.organizationId,
+        attemptId,
+        'failed',
+        { decision: input.decision, note: input.note ?? null },
+        { code: error instanceof Error ? error.name : 'error', message },
+      );
+      await this.issues.setStatus(input.ctx.organizationId, issue.id, 'open');
+      this.logger.warn({ issueId: issue.id }, 'conflict resolution raised');
+      return {
+        attemptId,
+        status: 'failed',
+        message,
+        runId: null,
+        decision: input.decision,
+        wroteToDestination: false,
+      };
+    }
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Schema drift acknowledgement                                            */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * Acknowledges a drift finding after a human reviewed it. This never hides
+   * future drift: the engine records a fresh issue when the source returns
+   * unknown fields again.
+   */
+  async acknowledgeDrift(input: {
+    ctx: RepairContext;
+    issueId: string;
+    note?: string;
+  }): Promise<RepairResult> {
+    const issue = await this.issues.requireOwned(input.ctx.organizationId, input.issueId);
+    if (issue.issueType !== 'schema_drift') {
+      throw unprocessable('Only schema drift issues can be acknowledged.');
+    }
+    if (issue.status === 'resolved' || issue.status === 'skipped') {
+      return this.reject(
+        input.ctx,
+        'resolve',
+        issue.id,
+        `This issue is already ${issue.status}.`,
+      );
+    }
+
+    const attemptId = await this.begin(
+      input.ctx.organizationId,
+      issue.id,
+      input.ctx.actorUserId,
+      'resolve',
+    );
+    const reason = input.note
+      ? `Schema drift acknowledged: ${input.note}`
+      : 'Schema drift acknowledged after review. New unknown fields will be reported again.';
+    await this.issues.markResolved({
+      organizationId: input.ctx.organizationId,
+      issueId: issue.id,
+      actorUserId: input.ctx.actorUserId,
+      reason,
+      requestId: input.ctx.requestId,
+    });
+    await this.finish(
+      input.ctx.organizationId,
+      attemptId,
+      'succeeded',
+      { acknowledged: true, note: input.note ?? null },
+      null,
+    );
+    return {
+      attemptId,
+      status: 'succeeded',
+      message: 'Schema drift acknowledged. Future unknown fields will open a fresh issue.',
+      runId: issue.syncRunId,
+    };
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Organization-wide repair activity                                       */
+  /* ---------------------------------------------------------------------- */
+
+  /** Every repair attempt in the organization, newest first, with its issue. */
+  async activity(
+    organizationId: string,
+    query: {
+      page: number;
+      pageSize: number;
+      action: string;
+      status: string;
+      syncJobId?: string;
+    },
+  ): Promise<Paginated<RepairActivityItem>> {
+    const filters = [eq(repairAttempts.organizationId, organizationId)];
+    if (query.action !== 'all') filters.push(eq(repairAttempts.action, query.action));
+    if (query.status !== 'all') filters.push(eq(repairAttempts.status, query.status));
+    if (query.syncJobId) filters.push(eq(syncIssues.syncJobId, query.syncJobId));
+    const where = and(...filters);
+
+    const rows = await this.db
+      .select({
+        attempt: repairAttempts,
+        issueType: syncIssues.issueType,
+        syncJobId: syncIssues.syncJobId,
+        jobName: syncJobs.name,
+        actorName: users.displayName,
+      })
+      .from(repairAttempts)
+      .innerJoin(syncIssues, eq(syncIssues.id, repairAttempts.issueId))
+      .innerJoin(syncJobs, eq(syncJobs.id, syncIssues.syncJobId))
+      .leftJoin(users, eq(users.id, repairAttempts.initiatedBy))
+      .where(where)
+      .orderBy(desc(repairAttempts.startedAt))
+      .limit(query.pageSize)
+      .offset((query.page - 1) * query.pageSize);
+
+    const totals = await this.db
+      .select({ count: count() })
+      .from(repairAttempts)
+      .innerJoin(syncIssues, eq(syncIssues.id, repairAttempts.issueId))
+      .where(where);
+    const total = totals[0]?.count ?? 0;
+
+    return {
+      items: rows.map((row) => ({
+        id: row.attempt.id,
+        issueId: row.attempt.issueId,
+        issueType: row.issueType as RepairActivityItem['issueType'],
+        syncJobId: row.syncJobId,
+        syncJobName: row.jobName,
+        action: row.attempt.action,
+        status: row.attempt.status,
+        startedAt: row.attempt.startedAt.toISOString(),
+        finishedAt: row.attempt.finishedAt?.toISOString() ?? null,
+        errorCode: row.attempt.errorCode,
+        safeMessage: row.attempt.safeMessage,
+        resultSummary: row.attempt.resultSummary,
+        initiatedByName: row.actorName ?? null,
+      })),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+    };
+  }
+
+  /* ---------------------------------------------------------------------- */
   /* Internals                                                               */
   /* ---------------------------------------------------------------------- */
 
@@ -304,10 +597,23 @@ export class RepairService {
     }
   }
 
-  private async begin(organizationId: string, issueId: string, actorUserId: string, action: RepairKind) {
+  private async begin(
+    organizationId: string,
+    issueId: string,
+    actorUserId: string | null,
+    action: RepairKind,
+  ) {
     const [row] = await this.db
       .insert(repairAttempts)
-      .values({ organizationId, issueId, initiatedBy: actorUserId, action, status: 'started' })
+      .values({
+        organizationId,
+        issueId,
+        // System-initiated work (a scheduled retry) has no user; the column is
+        // a nullable FK, so an empty actor must never be written as "".
+        initiatedBy: actorUserId && actorUserId.length > 0 ? actorUserId : null,
+        action,
+        status: 'started',
+      })
       .returning({ id: repairAttempts.id });
     return row!.id;
   }

@@ -18,10 +18,13 @@
 - **Dry-Run Preview**: See changes before committing
 - **Idempotent Writes**: Per-record keys, safe retries
 - **Conflict Policies**: Source wins / destination wins / latest / manual
+- **Conflict Resolution Workspace**: Accept source (forced idempotent write) or keep destination, with the decision recorded
 - **Checkpoint Resume**: Crash-safe, resumable runs
 - **Per-Record Repair**: Retry / replay / skip / resolve
-- **Schema Drift Detection**: Unknown fields surfaced as issues
-- **35 Tests**: Connection, sync job, run engine, repair (all passing)
+- **Repair Audit Trail**: Organization-wide history of every attempt with actor, action and outcome
+- **Schema Drift Dashboard**: Unknown source fields surfaced per job, with an acknowledge workflow
+- **Sync Health Metrics**: Success rates with explicit denominators, real recurring-error counts
+- **54 Tests**: Connections, sync jobs, run engine, repair, drift, conflicts, reports (all passing)
 
 ---
 
@@ -81,6 +84,14 @@ SyncFix/
 **Auth**: Google sign-in · server-verified Firebase ID tokens · HTTP-only session cookies  
 **Transforms**: 17 types (trim, concat, hash, template, JSON parse/stringify, etc.)  
 **Jobs**: DB-backed queue (`FOR UPDATE SKIP LOCKED`) · separate worker
+
+---
+
+## Repair and monitoring
+
+- [Schema drift](docs/schema-drift.md) - how unknown source fields are surfaced, stored and acknowledged.
+- [Repair audit trail](docs/repair-audit-trail.md) - every retry/skip/resolve attempt with its actor and outcome.
+- [Conflict resolution](docs/conflict-resolution.md) - accepting the source value vs keeping the destination.
 
 ---
 
@@ -144,7 +155,7 @@ server (`npm run db:seed && npm run dev`).
 | `npm run dev` | Start dev servers (client + server) |
 | `npm run build` | Production build |
 | `npm run verify` | Typecheck + Lint + Test + Build |
-| `npm test` | Unit/integration tests (35 passing, 2 skipped) |
+| `npm test` | Unit/integration tests (54 passing, 2 skipped) |
 | `npm run db:generate` | Generate Drizzle migrations |
 | `npm run db:migrate` | Run migrations |
 | `npm run smoke` | Smoke test against running instance |

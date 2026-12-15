@@ -485,6 +485,31 @@ export const resolveIssueSchema = z.object({
   confirmation: z.string().optional(),
 });
 
+/** Schema-drift dashboard: open findings by default, everything on request. */
+export const driftListQuerySchema = paginationSchema.extend({
+  status: z.enum(['open', 'all']).default('open'),
+});
+
+/** Organization-wide repair audit trail. */
+export const repairActivityQuerySchema = paginationSchema.extend({
+  action: z.enum(['all', 'retry', 'skip', 'resolve']).default('all'),
+  status: z.enum(['all', 'started', 'succeeded', 'failed', 'rejected']).default('all'),
+  syncJobId: uuid.optional(),
+});
+
+export const acknowledgeDriftSchema = z.object({
+  note: z.string().trim().max(500).optional(),
+});
+
+export const resolveConflictSchema = z.object({
+  /**
+   * `accept_source` writes the source record to the destination (idempotent
+   * upsert). `keep_destination` writes nothing and records the decision.
+   */
+  decision: z.enum(['accept_source', 'keep_destination']),
+  note: z.string().trim().max(500).optional(),
+});
+
 /* -------------------------------------------------------------------------- */
 /* Webhooks                                                                   */
 /* -------------------------------------------------------------------------- */

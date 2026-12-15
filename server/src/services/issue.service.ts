@@ -18,6 +18,7 @@ import {
   type IssueType,
   type Paginated,
   type RepairAttemptView,
+  type SchemaDriftEntry,
   type SyncRecordView,
 } from '@syncfix/shared';
 
@@ -32,6 +33,7 @@ import {
 } from '../db/schema.js';
 import { notFound } from '../errors.js';
 import { REDACTED, redactPayloadObject } from '../lib/redact.js';
+import { unknownFieldsFromPayload } from '../lib/util.js';
 import type { AuditService } from './audit.service.js';
 
 const _SEVERITY_RANK: Record<IssueSeverity, number> = { critical: 3, warning: 2, info: 1 };
@@ -48,6 +50,13 @@ export interface IssueListQuery {
   firstSeenTo?: string;
   sort: string;
   order: 'asc' | 'desc';
+}
+
+export interface DriftListQuery {
+  page: number;
+  pageSize: number;
+  /** `open` = still actionable; `all` includes acknowledged findings. */
+  status: 'open' | 'all';
 }
 
 export interface RecordIssueInput {
@@ -238,6 +247,59 @@ export class IssueService {
     };
   }
 
+  /**
+   * Schema-drift findings, newest activity first. The unknown field names come
+   * from the redacted payload the engine stored when it first surfaced them, so
+   * this view never calls a connection or invents fields.
+   */
+  async driftList(
+    organizationId: string,
+    query: DriftListQuery,
+  ): Promise<Paginated<SchemaDriftEntry>> {
+    const filters: SQL[] = [
+      eq(syncIssues.organizationId, organizationId),
+      eq(syncIssues.issueType, 'schema_drift'),
+    ];
+    if (query.status === 'open') {
+      filters.push(inArray(syncIssues.status, ['open', 'retrying']));
+    }
+    const where = and(...filters);
+
+    const rows = await this.db
+      .select({ issue: syncIssues, jobName: syncJobs.name })
+      .from(syncIssues)
+      .innerJoin(syncJobs, eq(syncJobs.id, syncIssues.syncJobId))
+      .where(where)
+      .orderBy(desc(syncIssues.lastSeenAt))
+      .limit(query.pageSize)
+      .offset((query.page - 1) * query.pageSize);
+
+    const totals = await this.db.select({ count: count() }).from(syncIssues).where(where);
+    const total = totals[0]?.count ?? 0;
+
+    return {
+      items: rows.map((row): SchemaDriftEntry => ({
+        issueId: row.issue.id,
+        syncJobId: row.issue.syncJobId,
+        syncJobName: row.jobName,
+        status: row.issue.status as IssueStatus,
+        severity: row.issue.severity as IssueSeverity,
+        unknownFields: unknownFieldsFromPayload(row.issue.redactedPayload),
+        safeMessage: row.issue.safeMessage,
+        attemptCount: row.issue.attemptCount,
+        firstSeenAt: row.issue.firstSeenAt.toISOString(),
+        lastSeenAt: row.issue.lastSeenAt.toISOString(),
+        lastRunId: row.issue.syncRunId,
+        resolvedAt: row.issue.resolvedAt?.toISOString() ?? null,
+        resolutionReason: row.issue.resolutionReason,
+      })),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+    };
+  }
+
   async detail(organizationId: string, issueId: string): Promise<IssueDetail> {
     const rows = await this.db
       .select({ issue: syncIssues, jobName: syncJobs.name })
@@ -337,6 +399,18 @@ export class IssueService {
       .where(and(eq(syncIssues.id, issueId), eq(syncIssues.organizationId, organizationId)));
   }
 
+  /** Moves an issue between workflow states without resolving it. */
+  async setStatus(
+    organizationId: string,
+    issueId: string,
+    status: IssueStatus,
+  ): Promise<void> {
+    await this.db
+      .update(syncIssues)
+      .set({ status })
+      .where(and(eq(syncIssues.id, issueId), eq(syncIssues.organizationId, organizationId)));
+  }
+
   async attachRepairPayload(
     organizationId: string,
     issueId: string,
@@ -360,6 +434,26 @@ export class IssueService {
   async topErrors(organizationId: string, since: Date, limit = 8) {
     return this.db
       .select({ errorCode: syncIssues.errorCode, count: count() })
+      .from(syncIssues)
+      .where(and(eq(syncIssues.organizationId, organizationId), gte(syncIssues.lastSeenAt, since)))
+      .groupBy(syncIssues.errorCode)
+      .orderBy(desc(count()))
+      .limit(limit);
+  }
+
+  /**
+   * Error codes grouped with the real number of affected jobs and the real
+   * last-seen time. The health report must not present a placeholder as if it
+   * were measured data.
+   */
+  async recurringErrors(organizationId: string, since: Date, limit = 10) {
+    return this.db
+      .select({
+        errorCode: syncIssues.errorCode,
+        count: count(),
+        jobCount: sql<number>`count(distinct ${syncIssues.syncJobId})::int`,
+        lastSeenAt: sql<Date | string | null>`max(${syncIssues.lastSeenAt})`,
+      })
       .from(syncIssues)
       .where(and(eq(syncIssues.organizationId, organizationId), gte(syncIssues.lastSeenAt, since)))
       .groupBy(syncIssues.errorCode)

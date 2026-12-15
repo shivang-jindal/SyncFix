@@ -73,6 +73,9 @@ export interface RunCounts {
   failed: number;
 }
 
+/** An explicit operator decision that outranks the job's stored policy. */
+export type ConflictOverride = 'source_wins' | 'destination_wins';
+
 export interface RunEngineOptions {
   db: AppDatabase;
   logger: Logger;
@@ -123,6 +126,12 @@ export class RunEngine {
     requestId: string | null;
     /** Re-process one record only (used by issue repair). */
     onlyRecordKey?: string | null;
+    /**
+     * Set by an explicit repair decision (for example "accept the source" on a
+     * conflict). It outranks the job's stored conflict policy for this run and
+     * is never derived from untrusted input.
+     */
+    conflictOverride?: ConflictOverride | null;
   }): Promise<RunOutcome> {
     const job = await this.requireJob(input.organizationId, input.jobId);
     if (!input.dryRun && !job.enabled && input.trigger !== 'repair') {
@@ -218,6 +227,7 @@ export class RunEngine {
             destinationAdapter,
             destinationConnection,
             dryRun: input.dryRun,
+            conflictOverride: input.conflictOverride ?? null,
             counts,
             notes,
           });
@@ -275,6 +285,7 @@ export class RunEngine {
             destinationAdapter,
             destinationConnection,
             dryRun: input.dryRun,
+            conflictOverride: input.conflictOverride ?? null,
             counts,
             notes,
           });
@@ -401,6 +412,7 @@ export class RunEngine {
     destinationAdapter: ConnectorAdapter;
     destinationConnection: ConnectionRecord;
     dryRun: boolean;
+    conflictOverride: ConflictOverride | null;
     counts: RunCounts;
     notes: string[];
   }): Promise<void> {
@@ -440,12 +452,13 @@ export class RunEngine {
 
       /* -- Conflict ------------------------------------------------------ */
       if (existing && existing.destinationRecordKey && existing.lastSyncedAt) {
-        const conflictDecision = this.decideConflict({
+        const conflictDecision = decideConflictAction({
           policy: input.job.conflictPolicy as ConflictPolicy,
           sourceUpdatedAt: record.updatedAt ?? null,
           destinationVersion: existing.destinationVersion,
           sourceVersion,
           hashChanged: existing.lastHash !== payloadHash,
+          override: input.conflictOverride,
         });
         if (conflictDecision === 'skip') {
           input.counts.skipped += 1;
@@ -877,35 +890,6 @@ export class RunEngine {
       });
   }
 
-  private decideConflict(input: {
-    policy: ConflictPolicy;
-    sourceUpdatedAt: string | null;
-    destinationVersion: string | null;
-    sourceVersion: string | null;
-    hashChanged: boolean;
-  }): 'write' | 'skip' | 'manual_review' {
-    if (!input.hashChanged) return 'skip';
-    switch (input.policy) {
-      case 'source_wins':
-        return 'write';
-      case 'destination_wins':
-        return 'skip';
-      case 'manual_review':
-        return 'manual_review';
-      case 'latest_timestamp': {
-        // Only usable when BOTH sides expose a comparable timestamp.
-        const sourceTime = input.sourceUpdatedAt ? Date.parse(input.sourceUpdatedAt) : NaN;
-        const destinationTime = input.destinationVersion ? Date.parse(input.destinationVersion) : NaN;
-        if (Number.isNaN(sourceTime) || Number.isNaN(destinationTime)) {
-          // No reliable timestamp: fall back to a safe hold, not a guess.
-          return 'manual_review';
-        }
-        return sourceTime >= destinationTime ? 'write' : 'skip';
-      }
-      default:
-        return 'manual_review';
-    }
-  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -934,6 +918,47 @@ export function decideStatus(
   if (fatal) return counts.created + counts.updated > 0 ? 'partial' : 'failed';
   if (counts.failed > 0) return 'partial';
   return 'succeeded';
+}
+
+/**
+ * Conflict policy resolution, extracted so the override semantics can be
+ * tested without a database or a network call.
+ *
+ * An explicit operator override always wins - including when the payload hash
+ * has not changed, which is exactly the "accept the source" repair on a record
+ * that was already flagged as a conflict.
+ */
+export function decideConflictAction(input: {
+  policy: ConflictPolicy;
+  sourceUpdatedAt: string | null;
+  destinationVersion: string | null;
+  sourceVersion: string | null;
+  hashChanged: boolean;
+  override?: ConflictOverride | null;
+}): 'write' | 'skip' | 'manual_review' {
+  if (input.override === 'destination_wins') return 'skip';
+  if (input.override === 'source_wins') return 'write';
+  if (!input.hashChanged) return 'skip';
+  switch (input.policy) {
+    case 'source_wins':
+      return 'write';
+    case 'destination_wins':
+      return 'skip';
+    case 'manual_review':
+      return 'manual_review';
+    case 'latest_timestamp': {
+      // Only usable when BOTH sides expose a comparable timestamp.
+      const sourceTime = input.sourceUpdatedAt ? Date.parse(input.sourceUpdatedAt) : NaN;
+      const destinationTime = input.destinationVersion ? Date.parse(input.destinationVersion) : NaN;
+      if (Number.isNaN(sourceTime) || Number.isNaN(destinationTime)) {
+        // No reliable timestamp: fall back to a safe hold, not a guess.
+        return 'manual_review';
+      }
+      return sourceTime >= destinationTime ? 'write' : 'skip';
+    }
+    default:
+      return 'manual_review';
+  }
 }
 
 export function classifyFatal(code: string): IssueType {

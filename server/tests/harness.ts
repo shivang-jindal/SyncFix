@@ -67,3 +67,64 @@ export async function seedTenant(
   await context.services.email.seedTemplates(organization.id);
   return { user, organization };
 }
+
+/**
+ * Creates the two REST connections and one mapped sync job that most
+ * service-level tests need. It never calls the network: the adapters are only
+ * exercised when a test explicitly runs the engine.
+ */
+export async function seedSyncJob(
+  context: TestContext,
+  tenant: { user: { id: string }; organization: { id: string } },
+  options: {
+    conflictPolicy?: string;
+    name?: string;
+    mappings?: Array<{ sourcePath: string; destinationPath: string }>;
+  } = {},
+) {
+  const common = {
+    organizationId: tenant.organization.id,
+    actorUserId: tenant.user.id,
+    provider: 'rest',
+    environment: 'production',
+    scopes: [] as string[],
+    credentials: { token: 'test-token' },
+    settings: { baseUrl: 'https://sync.example.test', authScheme: 'bearer' as const },
+  };
+
+  const source = await context.services.connections.create({ ...common, name: 'Source API' });
+  const destination = await context.services.connections.create({
+    ...common,
+    name: 'Destination API',
+  });
+
+  const job = await context.services.syncJobs.create({
+    organizationId: tenant.organization.id,
+    actorUserId: tenant.user.id,
+    name: options.name ?? 'Contacts sync',
+    sourceConnectionId: source.id,
+    destinationConnectionId: destination.id,
+    sourceEntity: 'contacts',
+    destinationEntity: 'contacts',
+    conflictPolicy: options.conflictPolicy ?? 'manual_review',
+    scheduleCron: null,
+    timezone: 'UTC',
+    batchSize: 50,
+    retryPolicy: { mode: 'safe_only', maxAttempts: 3, backoffSeconds: 60 },
+    filters: [],
+    mappings: (options.mappings ?? [{ sourcePath: 'name', destinationPath: 'name' }]).map(
+      (mapping, index) => ({
+        sourcePath: mapping.sourcePath,
+        destinationPath: mapping.destinationPath,
+        sourceType: 'string',
+        destinationType: 'string',
+        transformType: 'none',
+        transformConfig: {},
+        required: false,
+        sortOrder: index,
+      }),
+    ),
+  });
+
+  return { source, destination, job };
+}

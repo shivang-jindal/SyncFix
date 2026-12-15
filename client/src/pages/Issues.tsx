@@ -1,6 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import type { IssueDetail, IssueListItem, Paginated } from '@syncfix/shared';
+import type {
+  ConflictDecision,
+  ConflictResolutionResult,
+  IssueDetail,
+  IssueListItem,
+  Paginated,
+  RepairActivityItem,
+  SchemaDriftEntry,
+} from '@syncfix/shared';
 import {
   DESTRUCTIVE_REPAIR_PHRASE,
   ISSUE_SEVERITIES,
@@ -24,7 +32,7 @@ import {
   TableSkeleton,
   Textarea,
 } from '../components/ui';
-import { formatDateTime, formatNumber, relativeTime } from '../lib/format';
+import { classNames, formatDateTime, formatNumber, relativeTime } from '../lib/format';
 import { messageOf } from '../lib/errors';
 import { useOrgApi } from '../lib/orgApi';
 
@@ -35,11 +43,33 @@ interface RepairResult {
   runId: string | null;
 }
 
+const ISSUE_TABS = [
+  { key: 'queue', label: 'Issue queue' },
+  { key: 'drift', label: 'Schema drift' },
+  { key: 'activity', label: 'Repair activity' },
+] as const;
+type IssueTab = (typeof ISSUE_TABS)[number]['key'];
+
+const ACTIVITY_ACTIONS = ['all', 'retry', 'skip', 'resolve'] as const;
+const ACTIVITY_STATUSES = ['all', 'started', 'succeeded', 'failed', 'rejected'] as const;
+const ACTIVITY_PAGE_SIZE = 20;
+
+/** Reads a repair attempt's stored outcome without dumping raw JSON at people. */
+function summaryText(entry: RepairActivityItem): string {
+  const summary = entry.resultSummary ?? {};
+  const parts = Object.entries(summary)
+    .filter(([, value]) => value !== null && value !== undefined && typeof value !== 'object')
+    .map(([key, value]) => `${key}: ${String(value)}`);
+  if (parts.length > 0) return parts.join(' · ');
+  return entry.safeMessage ?? entry.errorCode ?? 'No outcome recorded';
+}
+
 export function IssuesPage() {
   const api = useOrgApi();
   const queryClient = useQueryClient();
   const toast = useToast();
 
+  const [tab, setTab] = useState<IssueTab>('queue');
   const [status, setStatus] = useState('open');
   const [severity, setSeverity] = useState('all');
   const [issueType, setIssueType] = useState('all');
@@ -50,6 +80,21 @@ export function IssuesPage() {
   const [confirmation, setConfirmation] = useState('');
   const [replayFromSource, setReplayFromSource] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  // Schema drift view
+  const [driftStatus, setDriftStatus] = useState<'open' | 'all'>('open');
+  const [ackTarget, setAckTarget] = useState<string | null>(null);
+  const [ackNote, setAckNote] = useState('');
+
+  // Repair activity view
+  const [activityAction, setActivityAction] = useState<string>('all');
+  const [activityStatus, setActivityStatus] = useState<string>('all');
+  const [activityPage, setActivityPage] = useState(1);
+
+  // Conflict resolution panel
+  const [conflictDecision, setConflictDecision] = useState<ConflictDecision | null>(null);
+  const [conflictNote, setConflictNote] = useState('');
+  const [conflictError, setConflictError] = useState<string | null>(null);
 
   const issues = useQuery({
     queryKey: ['issues', status, severity, issueType, search],
@@ -68,6 +113,23 @@ export function IssuesPage() {
     },
   });
 
+  const drift = useQuery({
+    queryKey: ['drift', driftStatus],
+    queryFn: () =>
+      api.get<Paginated<SchemaDriftEntry>>(
+        `/issues/drift?page=1&pageSize=50&status=${driftStatus}`,
+      ),
+  });
+
+  const activity = useQuery({
+    queryKey: ['repair-activity', activityAction, activityStatus, activityPage],
+    enabled: tab === 'activity',
+    queryFn: () =>
+      api.get<Paginated<RepairActivityItem>>(
+        `/issues/repair-activity?page=${activityPage}&pageSize=${ACTIVITY_PAGE_SIZE}&action=${activityAction}&status=${activityStatus}`,
+      ),
+  });
+
   const detail = useQuery({
     queryKey: ['issue', selectedId],
     enabled: selectedId !== null,
@@ -78,6 +140,8 @@ export function IssuesPage() {
     void queryClient.invalidateQueries({ queryKey: ['issues'] });
     void queryClient.invalidateQueries({ queryKey: ['issue', selectedId] });
     void queryClient.invalidateQueries({ queryKey: ['sync-jobs'] });
+    void queryClient.invalidateQueries({ queryKey: ['drift'] });
+    void queryClient.invalidateQueries({ queryKey: ['repair-activity'] });
   }
 
   const retry = useMutation({
@@ -127,6 +191,38 @@ export function IssuesPage() {
     onError: (error) => setActionError(messageOf(error)),
   });
 
+  const acknowledge = useMutation({
+    mutationFn: (issueId: string) =>
+      api.post<RepairResult>(
+        `/issues/${issueId}/acknowledge`,
+        ackNote.trim() ? { note: ackNote.trim() } : {},
+      ),
+    onSuccess: (result) => {
+      toast.success(result.message);
+      setAckTarget(null);
+      setAckNote('');
+      invalidate();
+    },
+    onError: (error) => toast.error(messageOf(error)),
+  });
+
+  const settleConflict = useMutation({
+    mutationFn: (input: { issueId: string; decision: ConflictDecision }) =>
+      api.post<ConflictResolutionResult>(`/issues/${input.issueId}/conflict`, {
+        decision: input.decision,
+        ...(conflictNote.trim() ? { note: conflictNote.trim() } : {}),
+      }),
+    onSuccess: (result) => {
+      if (result.status === 'succeeded') toast.success(result.message);
+      else toast.error(result.message);
+      setConflictDecision(null);
+      setConflictNote('');
+      setConflictError(null);
+      invalidate();
+    },
+    onError: (error) => setConflictError(messageOf(error)),
+  });
+
   function openAction(next: 'retry' | 'skip' | 'resolve') {
     setActionError(null);
     setReason('');
@@ -135,148 +231,505 @@ export function IssuesPage() {
     setAction(next);
   }
 
+  function openIssue(issueId: string) {
+    setAction(null);
+    setConflictDecision(null);
+    setConflictNote('');
+    setConflictError(null);
+    setSelectedId(issueId);
+  }
+
   const items = issues.data?.items ?? [];
   const issue = detail.data?.issue ?? null;
+  const driftItems = drift.data?.items ?? [];
+  const activityItems = activity.data?.items ?? [];
 
   return (
     <Page
       title="Issues"
       description="Every failed record stays visible until it is fixed, retried safely, skipped or resolved. Nothing is silently dropped."
       actions={
-        <Button onClick={() => void issues.refetch()} loading={issues.isFetching}>
+        <Button
+          onClick={() => {
+            if (tab === 'queue') void issues.refetch();
+            else if (tab === 'drift') void drift.refetch();
+            else void activity.refetch();
+          }}
+          loading={issues.isFetching || drift.isFetching || activity.isFetching}
+        >
           Refresh
         </Button>
       }
     >
-      <Card bodyClassName="p-0">
-        <div className="flex flex-wrap items-end gap-3 border-b border-line px-4 py-3">
-          <Field label="Search" className="w-52">
-            {({ id }) => (
-              <Input
-                id={id}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Message or record key"
-              />
+      <div role="tablist" aria-label="Issue views" className="mb-4 flex flex-wrap gap-2">
+        {ISSUE_TABS.map((entry) => (
+          <button
+            key={entry.key}
+            id={`issue-tab-${entry.key}`}
+            role="tab"
+            type="button"
+            aria-selected={tab === entry.key}
+            aria-controls={`issue-panel-${entry.key}`}
+            className={classNames(
+              'rounded-lg border px-3 py-1.5 text-[13px] font-medium transition-colors',
+              tab === entry.key
+                ? 'border-brand-300 bg-brand-50 text-brand-700'
+                : 'border-line-strong bg-white text-ink-muted hover:bg-surface-sunken hover:text-ink',
             )}
-          </Field>
-          <Field label="Status" className="w-36">
-            {({ id }) => (
-              <Select id={id} value={status} onChange={(event) => setStatus(event.target.value)}>
-                <option value="all">All</option>
-                {ISSUE_STATUSES.map((entry) => (
-                  <option key={entry} value={entry}>
-                    {entry}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Severity" className="w-36">
-            {({ id }) => (
-              <Select
-                id={id}
-                value={severity}
-                onChange={(event) => setSeverity(event.target.value)}
-              >
-                <option value="all">All</option>
-                {ISSUE_SEVERITIES.map((entry) => (
-                  <option key={entry} value={entry}>
-                    {entry}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Type" className="w-56">
-            {({ id }) => (
-              <Select
-                id={id}
-                value={issueType}
-                onChange={(event) => setIssueType(event.target.value)}
-              >
-                <option value="all">All types</option>
-                {ISSUE_TYPES.map((entry) => (
-                  <option key={entry} value={entry}>
-                    {ISSUE_TYPE_LABELS[entry]}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <p className="mb-2 text-xs text-ink-subtle">
-            {issues.data ? `${formatNumber(issues.data.total)} issue(s)` : 'Loading…'}
-          </p>
-        </div>
+            onClick={() => setTab(entry.key)}
+          >
+            {entry.label}
+            {entry.key === 'drift' && drift.data ? ` (${drift.data.total})` : null}
+          </button>
+        ))}
+      </div>
 
-        {issues.isPending ? (
-          <TableSkeleton rows={5} columns={6} />
-        ) : issues.isError ? (
-          <div className="p-5">
-            <ErrorState message={messageOf(issues.error)} onRetry={() => void issues.refetch()} />
+      <div
+        role="tabpanel"
+        id={`issue-panel-${tab}`}
+        aria-labelledby={`issue-tab-${tab}`}
+      >
+      {tab === 'queue' ? (
+        <Card bodyClassName="p-0">
+          <div className="flex flex-wrap items-end gap-3 border-b border-line px-4 py-3">
+            <Field label="Search" className="w-52">
+              {({ id }) => (
+                <Input
+                  id={id}
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Message or record key"
+                />
+              )}
+            </Field>
+            <Field label="Status" className="w-36">
+              {({ id }) => (
+                <Select id={id} value={status} onChange={(event) => setStatus(event.target.value)}>
+                  <option value="all">All</option>
+                  {ISSUE_STATUSES.map((entry) => (
+                    <option key={entry} value={entry}>
+                      {entry}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label="Severity" className="w-36">
+              {({ id }) => (
+                <Select
+                  id={id}
+                  value={severity}
+                  onChange={(event) => setSeverity(event.target.value)}
+                >
+                  <option value="all">All</option>
+                  {ISSUE_SEVERITIES.map((entry) => (
+                    <option key={entry} value={entry}>
+                      {entry}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label="Type" className="w-56">
+              {({ id }) => (
+                <Select
+                  id={id}
+                  value={issueType}
+                  onChange={(event) => setIssueType(event.target.value)}
+                >
+                  <option value="all">All types</option>
+                  {ISSUE_TYPES.map((entry) => (
+                    <option key={entry} value={entry}>
+                      {ISSUE_TYPE_LABELS[entry]}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <p className="mb-2 text-xs text-ink-subtle">
+              {issues.data ? `${formatNumber(issues.data.total)} issue(s)` : 'Loading…'}
+            </p>
           </div>
-        ) : items.length === 0 ? (
-          <div className="p-5">
-            <EmptyState
-              title="No issues in this view"
-              description="If a run fails a record, the issue appears here with the error code, the record key and whether a safe retry is possible."
-            />
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <caption className="sr-only">Sync issues</caption>
-              <thead className="border-b border-line text-left text-xs text-ink-subtle">
-                <tr>
-                  <th scope="col" className="px-4 py-3 font-medium">Issue</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Job / record</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Severity</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Status</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Attempts</th>
-                  <th scope="col" className="px-4 py-3 font-medium">Last seen</th>
-                  <th scope="col" className="px-4 py-3 text-right font-medium">Detail</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((entry) => (
-                  <tr key={entry.id} className="border-b border-line align-top last:border-0">
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-ink">{ISSUE_TYPE_LABELS[entry.issueType]}</p>
-                      <p className="mt-0.5 max-w-md text-xs text-ink-muted">{entry.safeMessage}</p>
-                      {entry.errorCode ? (
-                        <p className="mt-1 font-mono text-xs text-ink-subtle">{entry.errorCode}</p>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3 text-ink-muted">
-                      <p className="text-[13px]">{entry.syncJobName}</p>
-                      <p className="font-mono text-xs text-ink-subtle">
-                        {entry.recordKey ?? 'not record-specific'}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={entry.severity} />
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={entry.status} />
-                    </td>
-                    <td className="px-4 py-3 text-ink-muted">{entry.attemptCount}</td>
-                    <td className="px-4 py-3 text-ink-muted">
-                      <span title={formatDateTime(entry.lastSeenAt)}>
-                        {relativeTime(entry.lastSeenAt)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <Button size="sm" variant="ghost" onClick={() => setSelectedId(entry.id)}>
-                        Open
-                      </Button>
-                    </td>
+
+          {issues.isPending ? (
+            <TableSkeleton rows={5} columns={6} />
+          ) : issues.isError ? (
+            <div className="p-5">
+              <ErrorState message={messageOf(issues.error)} onRetry={() => void issues.refetch()} />
+            </div>
+          ) : items.length === 0 ? (
+            <div className="p-5">
+              <EmptyState
+                title="No issues in this view"
+                description="If a run fails a record, the issue appears here with the error code, the record key and whether a safe retry is possible."
+              />
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <caption className="sr-only">Sync issues</caption>
+                <thead className="border-b border-line text-left text-xs text-ink-subtle">
+                  <tr>
+                    <th scope="col" className="px-4 py-3 font-medium">Issue</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Job / record</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Severity</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Status</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Attempts</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Last seen</th>
+                    <th scope="col" className="px-4 py-3 text-right font-medium">Detail</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {items.map((entry) => (
+                    <tr key={entry.id} className="border-b border-line align-top last:border-0">
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-ink">{ISSUE_TYPE_LABELS[entry.issueType]}</p>
+                        <p className="mt-0.5 max-w-md text-xs text-ink-muted">{entry.safeMessage}</p>
+                        {entry.errorCode ? (
+                          <p className="mt-1 font-mono text-xs text-ink-subtle">{entry.errorCode}</p>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3 text-ink-muted">
+                        <p className="text-[13px]">{entry.syncJobName}</p>
+                        <p className="font-mono text-xs text-ink-subtle">
+                          {entry.recordKey ?? 'not record-specific'}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={entry.severity} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={entry.status} />
+                      </td>
+                      <td className="px-4 py-3 text-ink-muted">{entry.attemptCount}</td>
+                      <td className="px-4 py-3 text-ink-muted">
+                        <span title={formatDateTime(entry.lastSeenAt)}>
+                          {relativeTime(entry.lastSeenAt)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Button size="sm" variant="ghost" onClick={() => openIssue(entry.id)}>
+                          Open
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      ) : tab === 'drift' ? (
+        <div>
+          <div className="dashboard-hero mb-4 grid gap-4 p-4 sm:grid-cols-[1fr_auto] sm:p-5">
+            <div>
+              <p className="dashboard-kicker">Drift detection</p>
+              <h2 className="mt-1 text-xl">Unknown source fields, surfaced before they are lost.</h2>
+              <p className="mt-1 max-w-2xl text-[13px] text-ink-muted">
+                The engine compares each page against the fields it already knows. Anything new is
+                recorded as an issue instead of being dropped, and stays here until a human maps it
+                or acknowledges it.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 self-start">
+              <div className="dashboard-mini-stat">
+                <span>Findings</span>
+                <strong>{drift.data ? formatNumber(drift.data.total) : '—'}</strong>
+              </div>
+              <div className="dashboard-mini-stat">
+                <span>Jobs on page</span>
+                <strong>{new Set(driftItems.map((entry) => entry.syncJobId)).size}</strong>
+              </div>
+            </div>
           </div>
-        )}
-      </Card>
+
+          <Card bodyClassName="p-0">
+            <div className="flex flex-wrap items-end gap-3 border-b border-line px-4 py-3">
+              <Field label="Show" className="w-48">
+                {({ id }) => (
+                  <Select
+                    id={id}
+                    value={driftStatus}
+                    onChange={(event) => setDriftStatus(event.target.value as 'open' | 'all')}
+                  >
+                    <option value="open">Open findings</option>
+                    <option value="all">Include acknowledged</option>
+                  </Select>
+                )}
+              </Field>
+              <p className="mb-2 text-xs text-ink-subtle">
+                {drift.data ? `${formatNumber(drift.data.total)} finding(s)` : 'Loading…'}
+              </p>
+            </div>
+
+            {drift.isPending ? (
+              <TableSkeleton rows={3} columns={3} />
+            ) : drift.isError ? (
+              <div className="p-5">
+                <ErrorState message={messageOf(drift.error)} onRetry={() => void drift.refetch()} />
+              </div>
+            ) : driftItems.length === 0 ? (
+              <div className="p-5">
+                <EmptyState
+                  title="No schema drift recorded"
+                  description="When a source starts returning fields SyncFix has not seen before, the finding appears here with the field names and the job that saw them."
+                />
+              </div>
+            ) : (
+              <ul className="divide-y divide-line">
+                {driftItems.map((entry) => (
+                  <li key={entry.issueId} className="px-4 py-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-medium text-ink">{entry.syncJobName}</p>
+                          <StatusBadge status={entry.severity} />
+                          <StatusBadge status={entry.status} />
+                        </div>
+                        <p className="mt-1 max-w-2xl text-[13px] text-ink-muted">{entry.safeMessage}</p>
+                        {entry.unknownFields.length > 0 ? (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {entry.unknownFields.map((field) => (
+                              <code
+                                key={field}
+                                className="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-xs text-ink"
+                              >
+                                {field}
+                              </code>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="mt-2 text-xs text-ink-subtle">
+                            No field names were stored on this finding.
+                          </p>
+                        )}
+                        <p className="mt-2 text-xs text-ink-subtle">
+                          First seen {formatDateTime(entry.firstSeenAt)} · last seen{' '}
+                          {relativeTime(entry.lastSeenAt)} · {entry.attemptCount} sighting(s)
+                          {entry.resolutionReason ? ` · ${entry.resolutionReason}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button size="sm" variant="ghost" onClick={() => openIssue(entry.issueId)}>
+                          View issue
+                        </Button>
+                        {entry.status === 'open' || entry.status === 'retrying' ? (
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setAckTarget(ackTarget === entry.issueId ? null : entry.issueId);
+                              setAckNote('');
+                            }}
+                          >
+                            {ackTarget === entry.issueId ? 'Cancel' : 'Acknowledge'}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                    {ackTarget === entry.issueId ? (
+                      <div className="mt-3 rounded-lg border border-line bg-surface-sunken/40 p-3">
+                        <Field
+                          label="Acknowledgement note"
+                          hint="Optional. Stored on the issue and in the audit log."
+                        >
+                          {({ id, describedBy }) => (
+                            <Textarea
+                              id={id}
+                              aria-describedby={describedBy}
+                              rows={2}
+                              value={ackNote}
+                              onChange={(event) => setAckNote(event.target.value)}
+                              placeholder="Reviewed the new fields; mapping update is planned."
+                            />
+                          )}
+                        </Field>
+                        <div className="mt-2 flex gap-2">
+                          <Button size="sm" onClick={() => setAckTarget(null)}>
+                            Cancel
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            loading={acknowledge.isPending}
+                            onClick={() => acknowledge.mutate(entry.issueId)}
+                          >
+                            Acknowledge drift
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+      ) : (
+        <div>
+          <div className="dashboard-hero mb-4 grid gap-4 p-4 sm:grid-cols-[1fr_auto] sm:p-5">
+            <div>
+              <p className="dashboard-kicker">Repair audit trail</p>
+              <h2 className="mt-1 text-xl">Who did what, and whether it actually worked.</h2>
+              <p className="mt-1 max-w-2xl text-[13px] text-ink-muted">
+                Every retry, skip and resolve is an attempt with an outcome. Rejected attempts are
+                kept too, so a blocked repair is evidence rather than a silent no-op.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 self-start">
+              <div className="dashboard-mini-stat">
+                <span>Attempts</span>
+                <strong>{activity.data ? formatNumber(activity.data.total) : '—'}</strong>
+              </div>
+              <div className="dashboard-mini-stat">
+                <span>Page</span>
+                <strong>
+                  {activity.data ? `${activity.data.page}/${activity.data.totalPages}` : '—'}
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          <Card bodyClassName="p-0">
+            <div className="flex flex-wrap items-end gap-3 border-b border-line px-4 py-3">
+              <Field label="Action" className="w-40">
+                {({ id }) => (
+                  <Select
+                    id={id}
+                    value={activityAction}
+                    onChange={(event) => {
+                      setActivityAction(event.target.value);
+                      setActivityPage(1);
+                    }}
+                  >
+                    {ACTIVITY_ACTIONS.map((entry) => (
+                      <option key={entry} value={entry}>
+                        {entry === 'all' ? 'All actions' : entry}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+              <Field label="Outcome" className="w-40">
+                {({ id }) => (
+                  <Select
+                    id={id}
+                    value={activityStatus}
+                    onChange={(event) => {
+                      setActivityStatus(event.target.value);
+                      setActivityPage(1);
+                    }}
+                  >
+                    {ACTIVITY_STATUSES.map((entry) => (
+                      <option key={entry} value={entry}>
+                        {entry === 'all' ? 'All outcomes' : entry}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+              <p className="mb-2 text-xs text-ink-subtle">
+                {activity.data ? `${formatNumber(activity.data.total)} attempt(s)` : 'Loading…'}
+              </p>
+            </div>
+
+            {activity.isPending ? (
+              <TableSkeleton rows={5} columns={5} />
+            ) : activity.isError ? (
+              <div className="p-5">
+                <ErrorState
+                  message={messageOf(activity.error)}
+                  onRetry={() => void activity.refetch()}
+                />
+              </div>
+            ) : activityItems.length === 0 ? (
+              <div className="p-5">
+                <EmptyState
+                  title="No repair attempts in this view"
+                  description="Retry, skip or resolve an issue and the attempt appears here with its actor and outcome."
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <caption className="sr-only">Repair attempts</caption>
+                  <thead className="border-b border-line text-left text-xs text-ink-subtle">
+                    <tr>
+                      <th scope="col" className="px-4 py-3 font-medium">When</th>
+                      <th scope="col" className="px-4 py-3 font-medium">Actor</th>
+                      <th scope="col" className="px-4 py-3 font-medium">Action</th>
+                      <th scope="col" className="px-4 py-3 font-medium">Outcome</th>
+                      <th scope="col" className="px-4 py-3 font-medium">Issue / job</th>
+                      <th scope="col" className="px-4 py-3 text-right font-medium">Detail</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activityItems.map((entry) => (
+                      <tr key={entry.id} className="border-b border-line align-top last:border-0">
+                        <td className="px-4 py-3 text-ink-muted">
+                          <span title={formatDateTime(entry.startedAt)}>
+                            {relativeTime(entry.startedAt)}
+                          </span>
+                          <p className="text-xs text-ink-subtle">{formatDateTime(entry.startedAt)}</p>
+                        </td>
+                        <td className="px-4 py-3 text-ink-muted">
+                          {entry.initiatedByName ?? (
+                            <span className="text-xs text-ink-subtle">System</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 capitalize text-ink-muted">{entry.action}</td>
+                        <td className="px-4 py-3">
+                          <StatusBadge status={entry.status} />
+                        </td>
+                        <td className="px-4 py-3 text-ink-muted">
+                          <p className="text-[13px]">{ISSUE_TYPE_LABELS[entry.issueType]}</p>
+                          <p className="text-xs text-ink-subtle">{entry.syncJobName}</p>
+                        </td>
+                        <td className="px-4 py-3">
+                          <p className="max-w-md text-xs text-ink-muted">{summaryText(entry)}</p>
+                          <div className="mt-1 text-right">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => openIssue(entry.issueId)}
+                            >
+                              Open issue
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {activity.data && activity.data.totalPages > 1 ? (
+              <div className="flex items-center justify-between border-t border-line px-4 py-3 text-[13px] text-ink-muted">
+                <span>
+                  Page {activity.data.page} of {activity.data.totalPages}
+                </span>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    disabled={activityPage <= 1}
+                    onClick={() => setActivityPage((value) => value - 1)}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={activityPage >= activity.data.totalPages}
+                    onClick={() => setActivityPage((value) => value + 1)}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </Card>
+        </div>
+      )}
+      </div>
 
       <Modal
         open={selectedId !== null}
@@ -360,6 +813,89 @@ export function IssuesPage() {
               <p className="mt-1 text-[13px] text-ink">{issue.probableNextStep}</p>
             </div>
 
+            {issue.issueType === 'conflict' &&
+            issue.status !== 'resolved' &&
+            issue.status !== 'skipped' ? (
+              <div className="rounded-lg border border-warning/40 bg-warning-soft px-3 py-3">
+                <p className="text-[13px] font-medium text-ink">Conflict resolution</p>
+                <p className="mt-1 text-xs text-ink-muted">
+                  Choose which side wins. Accepting the source writes the source record to the
+                  destination with the normal idempotent upsert; keeping the destination writes
+                  nothing and records the decision.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant={conflictDecision === 'accept_source' ? 'primary' : 'secondary'}
+                    onClick={() => {
+                      setConflictError(null);
+                      setConflictDecision(
+                        conflictDecision === 'accept_source' ? null : 'accept_source',
+                      );
+                    }}
+                  >
+                    Accept source value
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={conflictDecision === 'keep_destination' ? 'primary' : 'secondary'}
+                    onClick={() => {
+                      setConflictError(null);
+                      setConflictDecision(
+                        conflictDecision === 'keep_destination' ? null : 'keep_destination',
+                      );
+                    }}
+                  >
+                    Keep destination value
+                  </Button>
+                </div>
+
+                {conflictDecision ? (
+                  <div className="mt-3 space-y-2">
+                    {conflictError ? (
+                      <p
+                        role="alert"
+                        className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger"
+                      >
+                        {conflictError}
+                      </p>
+                    ) : null}
+                    <Field
+                      label="Note"
+                      hint="Optional context stored with the decision and its repair attempt."
+                    >
+                      {({ id, describedBy }) => (
+                        <Textarea
+                          id={id}
+                          aria-describedby={describedBy}
+                          rows={2}
+                          value={conflictNote}
+                          onChange={(event) => setConflictNote(event.target.value)}
+                        />
+                      )}
+                    </Field>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" onClick={() => setConflictDecision(null)}>
+                        Cancel
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant={conflictDecision === 'accept_source' ? 'primary' : 'secondary'}
+                        loading={settleConflict.isPending}
+                        onClick={() =>
+                          settleConflict.mutate({ issueId: issue.id, decision: conflictDecision })
+                        }
+                      >
+                        {conflictDecision === 'accept_source'
+                          ? 'Write source to destination'
+                          : 'Keep destination'}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             {!issue.canRetry && issue.retryBlockedReason ? (
               <p className="rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-[13px] text-ink">
                 {issue.retryBlockedReason}
@@ -388,6 +924,7 @@ export function IssuesPage() {
                     >
                       <span className="capitalize">
                         {attempt.action} · {formatDateTime(attempt.startedAt)}
+                        {attempt.initiatedBy ? ` · ${attempt.initiatedBy}` : ''}
                       </span>
                       <span className="flex items-center gap-2">
                         {attempt.errorCode ? (

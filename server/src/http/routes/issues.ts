@@ -2,10 +2,14 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import {
+  acknowledgeDriftSchema,
   DESTRUCTIVE_REPAIR_PHRASE,
+  driftListQuerySchema,
   idParamSchema,
   issueListQuerySchema,
+  repairActivityQuerySchema,
   RepairContext,
+  resolveConflictSchema,
   resolveIssueSchema,
   retryIssueSchema,
   skipIssueSchema,
@@ -29,6 +33,24 @@ export function issueRouter(services: Services): Router {
     asyncHandler(async (req, res) => {
       const query = req.query as never;
       res.json(await services.issues.list(req.organization!.id, query));
+    }),
+  );
+
+  router.get(
+    '/drift',
+    validate({ query: driftListQuerySchema }),
+    asyncHandler(async (req, res) => {
+      const query = req.query as never;
+      res.json(await services.issues.driftList(req.organization!.id, query));
+    }),
+  );
+
+  router.get(
+    '/repair-activity',
+    validate({ query: repairActivityQuerySchema }),
+    asyncHandler(async (req, res) => {
+      const query = req.query as never;
+      res.json(await services.repairs.activity(req.organization!.id, query));
     }),
   );
 
@@ -85,6 +107,37 @@ export function issueRouter(services: Services): Router {
         issueId: req.params.issueId as string,
         reason: body.reason,
         ...(body.confirmation ? { confirmation: body.confirmation } : {}),
+      });
+      res.json(result);
+    }),
+  );
+
+  router.post(
+    '/:issueId/acknowledge',
+    requirePermission('issue.repair'),
+    validate({ params: issueParams, body: acknowledgeDriftSchema }),
+    asyncHandler(async (req, res) => {
+      const body = req.body as { note?: string };
+      const result = await services.repairs.acknowledgeDrift({
+        ctx: repairContext(req),
+        issueId: req.params.issueId as string,
+        ...(body.note ? { note: body.note } : {}),
+      });
+      res.json(result);
+    }),
+  );
+
+  router.post(
+    '/:issueId/conflict',
+    requirePermission('issue.repair'),
+    validate({ params: issueParams, body: resolveConflictSchema }),
+    asyncHandler(async (req, res) => {
+      const body = req.body as { decision: 'accept_source' | 'keep_destination'; note?: string };
+      const result = await services.repairs.resolveConflict({
+        ctx: repairContext(req),
+        issueId: req.params.issueId as string,
+        decision: body.decision,
+        ...(body.note ? { note: body.note } : {}),
       });
       res.json(result);
     }),

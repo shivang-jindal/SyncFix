@@ -321,7 +321,7 @@ export class ReportService {
       });
     }
 
-    const recurring = await this.issues.topErrors(organizationId, window.from, 10);
+    const recurring = await this.issues.recurringErrors(organizationId, window.from, 10);
 
     return {
       windowLabel: window.label,
@@ -344,8 +344,8 @@ export class ReportService {
         .map((row) => ({
           errorCode: row.errorCode as string,
           count: row.count,
-          jobCount: 1,
-          lastSeenAt: window.to.toISOString(),
+          jobCount: row.jobCount,
+          lastSeenAt: this.toIso(row.lastSeenAt) ?? window.to.toISOString(),
         })),
     };
   }

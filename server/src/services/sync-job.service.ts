@@ -29,6 +29,7 @@ import {
   syncRuns,
 } from '../db/schema.js';
 import { badRequest, conflict, notFound, unprocessable } from '../errors.js';
+import { unknownFieldsFromPayload } from '../lib/util.js';
 import type { AuditService } from './audit.service.js';
 import {
   applyMapping,
@@ -523,7 +524,12 @@ export class SyncJobService {
     const openIssueCount = openIssues[0]?.count ?? 0;
 
     const driftRows = await this.db
-      .select({ id: syncIssues.id, lastSeenAt: syncIssues.lastSeenAt })
+      .select({
+        id: syncIssues.id,
+        lastSeenAt: syncIssues.lastSeenAt,
+        syncRunId: syncIssues.syncRunId,
+        redactedPayload: syncIssues.redactedPayload,
+      })
       .from(syncIssues)
       .where(
         and(
@@ -532,6 +538,7 @@ export class SyncJobService {
           inArray(syncIssues.status, ['open', 'retrying']),
         ),
       )
+      .orderBy(desc(syncIssues.lastSeenAt))
       .limit(1);
 
     return {
@@ -577,9 +584,9 @@ export class SyncJobService {
       openIssueCount,
       schemaDrift: {
         detected: Boolean(driftRows[0]),
-        unknownSourceFields: [],
+        unknownSourceFields: unknownFieldsFromPayload(driftRows[0]?.redactedPayload),
         lastDetectedAt: driftRows[0]?.lastSeenAt.toISOString() ?? null,
-        lastRunId: null,
+        lastRunId: driftRows[0]?.syncRunId ?? null,
       },
       createdAt: job.createdAt.toISOString(),
       updatedAt: job.updatedAt.toISOString(),
