@@ -1,7 +1,7 @@
 /** Shared UI primitives (Part A / A6). Every control is real and accessible. */
 
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
-import { forwardRef, useId } from 'react';
+import type { ButtonHTMLAttributes, InputHTMLAttributes, KeyboardEvent, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
+import { forwardRef, useId, useRef } from 'react';
 
 import { classNames } from '../lib/format';
 
@@ -14,14 +14,14 @@ type Size = 'sm' | 'md';
 
 const VARIANTS: Record<Variant, string> = {
   primary: 'bg-brand-600 text-white hover:bg-brand-700 disabled:bg-brand-300',
-  secondary: 'bg-white text-ink border border-line-strong hover:bg-surface-sunken',
+  secondary: 'bg-surface-raised text-ink border border-line-strong hover:bg-surface-sunken',
   ghost: 'bg-transparent text-ink-muted hover:bg-surface-sunken hover:text-ink',
-  danger: 'bg-danger text-white hover:opacity-90 disabled:opacity-50',
+  danger: 'bg-danger-solid text-white hover:opacity-90 disabled:opacity-50',
 };
 
 const SIZES: Record<Size, string> = {
-  sm: 'h-8 px-3 text-[13px]',
-  md: 'h-10 px-4 text-sm',
+  sm: 'h-8 px-3 text-xs',
+  md: 'h-9 px-3.5 text-sm',
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -42,7 +42,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={classNames(
-        'inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors',
+        'inline-flex shrink-0 items-center justify-center gap-2 rounded-md font-medium transition-colors',
         'disabled:cursor-not-allowed disabled:opacity-60',
         VARIANTS[variant],
         SIZES[size],
@@ -91,7 +91,7 @@ export function Field({ label, hint, error, required, children, className }: Fie
 
   return (
     <div className={classNames('flex flex-col gap-1.5', className)}>
-      <label htmlFor={id} className="text-[13px] font-medium text-ink">
+      <label htmlFor={id} className="text-sm font-medium text-ink">
         {label}
         {required ? (
           <span className="ml-1 text-danger" aria-hidden="true">
@@ -117,8 +117,8 @@ export function Field({ label, hint, error, required, children, className }: Fie
 }
 
 const controlClass =
-  'w-full rounded-lg border bg-white px-3 py-2 text-sm text-ink placeholder:text-ink-subtle ' +
-  'disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-ink-subtle';
+  'w-full rounded-md border bg-surface-raised px-3 py-2 text-sm text-ink placeholder:text-ink-subtle ' +
+  'transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:bg-surface-sunken disabled:text-ink-subtle';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(
   function Input({ className, invalid, ...rest }, ref) {
@@ -174,12 +174,12 @@ export function Checkbox({
       <input
         id={id}
         type="checkbox"
-        className="mt-0.5 h-4 w-4 rounded border-line-strong text-brand-600 focus-visible:ring-2"
+        className="mt-0.5 h-4 w-4 shrink-0 rounded border-line-strong accent-brand-600"
         aria-describedby={hint ? hintId : undefined}
         {...rest}
       />
       <div className="flex flex-col gap-0.5">
-        <label htmlFor={id} className="text-[13px] text-ink">
+        <label htmlFor={id} className="text-sm text-ink">
           {label}
         </label>
         {hint ? (
@@ -189,6 +189,21 @@ export function Checkbox({
         ) : null}
       </div>
     </div>
+  );
+}
+
+export function FormError({ message, className }: { message?: string | null; className?: string }) {
+  if (!message) return null;
+  return (
+    <p
+      role="alert"
+      className={classNames(
+        'rounded-md border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger',
+        className,
+      )}
+    >
+      {message}
+    </p>
   );
 }
 
@@ -217,7 +232,7 @@ export function Card({
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-3">
           <div className="min-w-0">
             {title ? <h2 className="truncate">{title}</h2> : null}
-            {description ? <p className="mt-0.5 text-[13px] text-ink-muted">{description}</p> : null}
+            {description ? <p className="mt-0.5 text-sm text-ink-muted">{description}</p> : null}
           </div>
           {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
         </header>
@@ -243,9 +258,113 @@ export function PageHeader({
       <div className="min-w-0">
         {breadcrumb ? <div className="mb-1 text-xs text-ink-subtle">{breadcrumb}</div> : null}
         <h1>{title}</h1>
-        {description ? <p className="mt-1 max-w-2xl text-[13px] text-ink-muted">{description}</p> : null}
+        {description ? <p className="mt-1 max-w-2xl text-sm text-ink-muted">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+    </div>
+  );
+}
+
+export interface TabItem<T extends string> {
+  key: T;
+  label: ReactNode;
+}
+
+/**
+ * Tabs with roving focus: arrow keys, Home and End move the selection the way
+ * the ARIA tabs pattern expects. Each tab controls a panel with a matching id.
+ */
+export function Tabs<T extends string>({
+  tabs,
+  value,
+  onChange,
+  label,
+  idPrefix,
+}: {
+  tabs: ReadonlyArray<TabItem<T>>;
+  value: T;
+  onChange: (key: T) => void;
+  label: string;
+  idPrefix: string;
+}) {
+  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const index = tabs.findIndex((tab) => tab.key === value);
+    let nextIndex = -1;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = tabs.length - 1;
+    if (nextIndex < 0) return;
+    event.preventDefault();
+    const next = tabs[nextIndex];
+    if (!next) return;
+    onChange(next.key);
+    refs.current[next.key]?.focus();
+  }
+
+  return (
+    <div role="tablist" aria-label={label} className="flex flex-wrap gap-1.5" onKeyDown={onKeyDown}>
+      {tabs.map((tab) => {
+        const active = tab.key === value;
+        return (
+          <button
+            key={tab.key}
+            ref={(element) => {
+              refs.current[tab.key] = element;
+            }}
+            id={`${idPrefix}-tab-${tab.key}`}
+            role="tab"
+            type="button"
+            aria-selected={active}
+            aria-controls={`${idPrefix}-panel-${tab.key}`}
+            tabIndex={active ? 0 : -1}
+            className={classNames(
+              'rounded-md border px-3 py-1.5 text-sm font-medium transition-colors',
+              active
+                ? 'border-brand-300 bg-brand-50 text-brand-700'
+                : 'border-line bg-surface-raised text-ink-muted hover:bg-surface-sunken hover:text-ink',
+            )}
+            onClick={() => onChange(tab.key)}
+          >
+            {tab.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function StatTile({
+  label,
+  value,
+  hint,
+  tone = 'default',
+  className,
+}: {
+  label: string;
+  value: ReactNode;
+  hint?: ReactNode;
+  tone?: 'default' | 'success' | 'danger';
+  className?: string;
+}) {
+  return (
+    <div className={classNames('rounded-md border border-line bg-surface-raised px-4 py-3', className)}>
+      <p className="text-2xs font-medium uppercase tracking-wider text-ink-subtle">{label}</p>
+      <p
+        className={classNames(
+          'tabular mt-1 text-xl font-semibold',
+          tone === 'danger'
+            ? 'text-danger'
+            : tone === 'success'
+              ? 'text-success'
+              : 'text-ink',
+        )}
+      >
+        {value}
+      </p>
+      {hint ? <p className="mt-1 text-xs text-ink-subtle">{hint}</p> : null}
     </div>
   );
 }
@@ -259,10 +378,10 @@ export type BadgeTone = 'neutral' | 'brand' | 'success' | 'warning' | 'danger' |
 const BADGE_TONES: Record<BadgeTone, string> = {
   neutral: 'bg-surface-sunken text-ink-muted border-line-strong',
   brand: 'bg-brand-50 text-brand-700 border-brand-200',
-  success: 'bg-success-soft text-[color:var(--color-success)] border-transparent',
-  warning: 'bg-warning-soft text-[color:var(--color-warning)] border-transparent',
-  danger: 'bg-danger-soft text-[color:var(--color-danger)] border-transparent',
-  info: 'bg-info-soft text-[color:var(--color-info)] border-transparent',
+  success: 'bg-success-soft text-success border-transparent',
+  warning: 'bg-warning-soft text-warning border-transparent',
+  danger: 'bg-danger-soft text-danger border-transparent',
+  info: 'bg-info-soft text-info border-transparent',
 };
 
 /**
@@ -315,7 +434,7 @@ export function EmptyState({
       </div>
       <div className="max-w-md space-y-1">
         <h3>{title}</h3>
-        <p className="text-[13px] text-ink-muted">{description}</p>
+        <p className="text-sm text-ink-muted">{description}</p>
       </div>
       {action}
     </div>
@@ -336,10 +455,10 @@ export function ErrorState({
       role="alert"
       className="flex flex-col items-center gap-3 rounded-lg border border-danger/30 bg-danger-soft px-6 py-8 text-center"
     >
-      <WarningIcon className="h-5 w-5 text-[color:var(--color-danger)]" />
+      <WarningIcon className="h-5 w-5 text-danger" />
       <div className="max-w-md space-y-1">
         <h3>{title}</h3>
-        <p className="text-[13px] text-ink-muted">{message}</p>
+        <p className="text-sm text-ink-muted">{message}</p>
       </div>
       {onRetry ? (
         <Button variant="secondary" size="sm" onClick={onRetry}>
@@ -356,14 +475,17 @@ export function Skeleton({ className }: { className?: string }) {
 
 export function TableSkeleton({ rows = 5, columns = 5 }: { rows?: number; columns?: number }) {
   return (
-    <div className="space-y-2 p-4" aria-hidden="true">
-      {Array.from({ length: rows }, (_, rowIndex) => (
-        <div key={rowIndex} className="flex gap-3">
-          {Array.from({ length: columns }, (_, columnIndex) => (
-            <Skeleton key={columnIndex} className={columnIndex === 0 ? 'h-4 w-1/4' : 'h-4 flex-1'} />
-          ))}
-        </div>
-      ))}
+    <div role="status" className="p-4">
+      <span className="sr-only">Loading…</span>
+      <div className="space-y-2" aria-hidden="true">
+        {Array.from({ length: rows }, (_, rowIndex) => (
+          <div key={rowIndex} className="flex gap-3">
+            {Array.from({ length: columns }, (_, columnIndex) => (
+              <Skeleton key={columnIndex} className={columnIndex === 0 ? 'h-4 w-1/4' : 'h-4 flex-1'} />
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

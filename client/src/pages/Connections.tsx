@@ -12,8 +12,10 @@ import {
   EmptyState,
   ErrorState,
   Field,
+  FormError,
   Input,
   Select,
+  StatTile,
   TableSkeleton,
 } from '../components/ui';
 import { ApiError } from '../lib/api';
@@ -83,6 +85,8 @@ export function ConnectionsPage() {
   const [rotateFor, setRotateFor] = useState<ConnectionListItem | null>(null);
   const [rotatingValue, setRotatingValue] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [rotateError, setRotateError] = useState<string | null>(null);
 
   const list = useQuery({
     queryKey: ['connections'],
@@ -101,6 +105,7 @@ export function ConnectionsPage() {
       setCreateOpen(false);
       setForm(INITIAL);
       setFormError(null);
+      setFieldErrors({});
       toast.success('Connection created. Test it before enabling a job.');
       void queryClient.invalidateQueries({ queryKey: ['connections'] });
     },
@@ -136,11 +141,29 @@ export function ConnectionsPage() {
     onSuccess: () => {
       setRotateFor(null);
       setRotatingValue('');
+      setRotateError(null);
       toast.success('Credential replaced. The old one can no longer be used.');
       void queryClient.invalidateQueries({ queryKey: ['connections'] });
     },
-    onError: (error) => toast.error(messageOf(error)),
+    onError: (error) => setRotateError(messageOf(error)),
   });
+
+  /** Inline checks before the request so mistakes are shown next to the field. */
+  function validateConnection(): boolean {
+    const next: Record<string, string> = {};
+    if (!form.name.trim()) next.name = 'Give the connection a name.';
+    if (form.provider === 'rest') {
+      if (!form.baseUrl.trim()) next.baseUrl = 'Enter the API base URL.';
+      else if (!/^https?:\/\//i.test(form.baseUrl.trim()))
+        next.baseUrl = 'Use an http:// or https:// URL.';
+      if (form.authScheme !== 'none' && !form.credential)
+        next.credential = 'Enter the credential for this connection.';
+      if (form.authScheme === 'basic' && !form.username.trim())
+        next.username = 'Basic auth needs a username.';
+    }
+    setFieldErrors(next);
+    return Object.keys(next).length === 0;
+  }
 
   function rotateCredential(connection: ConnectionListItem) {
     const scheme = String(connection.settings.authScheme ?? 'bearer');
@@ -162,17 +185,17 @@ export function ConnectionsPage() {
         </Button>
       }
     >
-      <div className="dashboard-hero mb-5 grid gap-5 p-5 sm:grid-cols-[1fr_auto] sm:p-7">
+      <div className="dashboard-hero mb-5 grid gap-5 p-5 sm:grid-cols-[1fr_auto]">
         <div>
           <p className="dashboard-kicker">Integration control plane</p>
-          <h2 className="mt-2 text-2xl">Know what can safely move data.</h2>
-          <p className="mt-2 max-w-2xl text-sm text-ink-muted">
+          <h2 className="mt-1.5 text-lg">Know what can safely move data.</h2>
+          <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">
             Connections are the trust boundary for every sync job. Verify endpoints here before you let automation run.
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-3 self-start sm:min-w-56">
-          <div className="dashboard-mini-stat"><span>Ready</span><strong>{readyCount}</strong></div>
-          <div className="dashboard-mini-stat"><span>Attention</span><strong>{attentionCount}</strong></div>
+        <div className="grid grid-cols-2 gap-3 self-start sm:min-w-64">
+          <StatTile label="Ready" value={readyCount} />
+          <StatTile label="Attention" value={attentionCount} tone={attentionCount > 0 ? 'danger' : 'default'} />
         </div>
       </div>
       <Card bodyClassName="p-0">
@@ -247,6 +270,7 @@ export function ConnectionsPage() {
                             onClick={() => {
                               setRotateFor(connection);
                               setRotatingValue('');
+                              setRotateError(null);
                             }}
                           >
                             Rotate key
@@ -280,6 +304,7 @@ export function ConnectionsPage() {
         onClose={() => {
           setCreateOpen(false);
           setFormError(null);
+          setFieldErrors({});
         }}
         title="New connection"
         description="SyncFix verifies the endpoint and credential before a job can use it."
@@ -294,7 +319,7 @@ export function ConnectionsPage() {
               loading={create.isPending}
               onClick={() => {
                 setFormError(null);
-                create.mutate();
+                if (validateConnection()) create.mutate();
               }}
             >
               Create connection
@@ -307,15 +332,11 @@ export function ConnectionsPage() {
           onSubmit={(event) => {
             event.preventDefault();
             setFormError(null);
-            create.mutate();
+            if (validateConnection()) create.mutate();
           }}
         >
-          {formError ? (
-            <p role="alert" className="sm:col-span-2 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger">
-              {formError}
-            </p>
-          ) : null}
-          <Field label="Name" required>
+          <FormError message={formError} className="sm:col-span-2" />
+          <Field label="Name" required error={fieldErrors.name}>
             {({ id, describedBy, invalid }) => (
               <Input
                 id={id}
@@ -335,8 +356,11 @@ export function ConnectionsPage() {
                 aria-describedby={describedBy}
                 invalid={invalid}
                 value={form.provider}
+                disabled={providers.isPending}
                 onChange={(event) => setForm({ ...form, provider: event.target.value })}
               >
+                {providers.isPending ? <option value="rest">Loading providers…</option> : null}
+                {providers.isError ? <option value="rest">Providers unavailable</option> : null}
                 {(providers.data?.providers ?? []).map((provider) => (
                   <option key={provider.provider} value={provider.provider}>
                     {provider.displayName}
@@ -363,6 +387,7 @@ export function ConnectionsPage() {
               <Field
                 label="Base URL"
                 required
+                error={fieldErrors.baseUrl}
                 hint="Must be an http(s) URL you control. Private network addresses are rejected."
               >
                 {({ id, describedBy, invalid }) => (
@@ -393,7 +418,7 @@ export function ConnectionsPage() {
                 )}
               </Field>
               {form.authScheme === 'basic' ? (
-                <Field label="Username" required>
+                <Field label="Username" required error={fieldErrors.username}>
                   {({ id, invalid }) => (
                     <Input
                       id={id}
@@ -409,6 +434,7 @@ export function ConnectionsPage() {
                 <Field
                   label={form.authScheme === 'basic' ? 'Password' : 'Credential'}
                   required
+                  error={fieldErrors.credential}
                   hint="Encrypted at rest. It cannot be read back after saving."
                 >
                   {({ id, describedBy, invalid }) => (
@@ -426,7 +452,7 @@ export function ConnectionsPage() {
               ) : null}
             </>
           ) : (
-            <p className="sm:col-span-2 text-[13px] text-ink-muted">
+            <p className="sm:col-span-2 text-sm text-ink-muted">
               A webhook-ingest connection receives signed events. Its endpoint and secret are
               managed on the Webhooks page.
             </p>
@@ -439,7 +465,10 @@ export function ConnectionsPage() {
 
       <Modal
         open={rotateFor !== null}
-        onClose={() => setRotateFor(null)}
+        onClose={() => {
+          setRotateFor(null);
+          setRotateError(null);
+        }}
         title="Replace credential"
         description={
           rotateFor
@@ -455,6 +484,7 @@ export function ConnectionsPage() {
               variant="primary"
               loading={rotate.isPending}
               disabled={rotatingValue.length === 0}
+              title={rotatingValue.length === 0 ? 'Enter the new credential first.' : undefined}
               onClick={() => rotateFor && rotateCredential(rotateFor)}
             >
               Replace credential
@@ -462,18 +492,25 @@ export function ConnectionsPage() {
           </>
         }
       >
-        <Field label="New credential" required>
-          {({ id, describedBy }) => (
-            <Input
-              id={id}
-              type="password"
-              aria-describedby={describedBy}
-              value={rotatingValue}
-              onChange={(event) => setRotatingValue(event.target.value)}
-              autoComplete="new-password"
-            />
-          )}
-        </Field>
+        <div className="space-y-3">
+          <FormError message={rotateError} />
+          <Field
+            label="New credential"
+            required
+            hint="Encrypted at rest. The old credential stops working as soon as this is saved."
+          >
+            {({ id, describedBy }) => (
+              <Input
+                id={id}
+                type="password"
+                aria-describedby={describedBy}
+                value={rotatingValue}
+                onChange={(event) => setRotatingValue(event.target.value)}
+                autoComplete="new-password"
+              />
+            )}
+          </Field>
+        </div>
       </Modal>
     </Page>
   );

@@ -10,9 +10,10 @@ interface PageProps {
   children: ReactNode;
 }
 
+/** Page content sits inside AppShell, which already provides the page padding. */
 export function Page({ title, description, actions, breadcrumb, children }: PageProps) {
   return (
-    <div className="p-5 md:p-8">
+    <div>
       <PageHeader
         title={title}
         description={description}

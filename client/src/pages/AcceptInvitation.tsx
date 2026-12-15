@@ -4,10 +4,10 @@ import { useMutation } from '@tanstack/react-query';
 
 import { acceptInvitationSchema } from '@syncfix/shared';
 
-import { Button, Spinner } from '../components/ui';
+import { Button, FormError, Spinner } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { useSession } from '../lib/session';
-import { AuthLayout, FormError } from './AuthLayout';
+import { AuthLayout } from './AuthLayout';
 
 export function AcceptInvitationPage() {
   const [searchParams] = useSearchParams();
@@ -32,11 +32,17 @@ export function AcceptInvitationPage() {
   });
 
   return (
-    <AuthLayout title="Join the organization" description="Invitations are single-use and expire after 7 days.">
+    <AuthLayout title="Join the workspace" description="Invitations are single-use and expire after 7 days.">
       <div className="space-y-4">
         <FormError message={error} />
+        {!token ? (
+          <p className="text-sm text-ink-muted">
+            This link is missing its invitation token. Open the link from your invitation email
+            again, or ask an administrator for a new one.
+          </p>
+        ) : null}
         {mutation.isPending ? (
-          <p className="flex items-center gap-2 text-[13px] text-ink-muted">
+          <p className="flex items-center gap-2 text-sm text-ink-muted">
             <Spinner /> Joining…
           </p>
         ) : (

@@ -1,5 +1,6 @@
 /** AppShell: sidebar, header, organization switcher, profile menu. */
 
+import type { KeyboardEvent, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 
@@ -11,8 +12,7 @@ import { ThemeToggle } from './ThemeToggle';
 interface NavItem {
   to: string;
   label: string;
-  icon: React.ReactNode;
-  end?: boolean;
+  icon: ReactNode;
 }
 
 const NAV: NavItem[] = [
@@ -44,14 +44,14 @@ const NAV: NavItem[] = [
   { to: '/reports', label: 'Reports', icon: <Icon path="M4 16V9M8 16V5M12 16v-4M16 16V7" /> },
   {
     to: '/organization',
-    label: 'Organization',
+    label: 'Workspace',
     icon: <Icon path="M4 16V5h6v11M10 16V8h6v8M3 16h14M6 7h2M6 10h2M6 13h2M12 11h2M12 14h2" />,
   },
 ];
 
 function Icon({ path }: { path: string }) {
   return (
-    <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <svg className="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="none" aria-hidden="true">
       <path
         d={path}
         stroke="currentColor"
@@ -63,7 +63,23 @@ function Icon({ path }: { path: string }) {
   );
 }
 
-export function AppShell({ children }: { children?: React.ReactNode }) {
+/** Arrow-key movement for menu and listbox popovers. */
+function onMenuKeyDown(event: KeyboardEvent<HTMLElement>) {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+  const items = [
+    ...event.currentTarget.querySelectorAll<HTMLElement>('[role="option"], [role="menuitem"]'),
+  ].filter((element) => element.offsetParent !== null);
+  if (items.length === 0) return;
+  event.preventDefault();
+  const index = items.indexOf(document.activeElement as HTMLElement);
+  let next = 0;
+  if (event.key === 'End') next = items.length - 1;
+  else if (event.key === 'ArrowDown') next = index < 0 ? 0 : (index + 1) % items.length;
+  else if (event.key === 'ArrowUp') next = index <= 0 ? items.length - 1 : index - 1;
+  items[next]?.focus();
+}
+
+export function AppShell({ children }: { children?: ReactNode }) {
   const { activeOrganization, activeOrganizationId, memberships, signOut, user, switchOrganization } = useSession();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const location = useLocation();
@@ -80,11 +96,12 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
         <NavLink
           key={item.to}
           to={`${base}${item.to}`}
-          end={false}
           className={({ isActive }) =>
             classNames(
-              'flex items-center gap-3 rounded-sm border border-transparent px-3 py-2 text-[12px] font-bold no-underline uppercase tracking-wide transition-colors',
-              isActive ? 'border-brand-300 bg-brand-50 text-brand-700' : 'text-ink-muted hover:border-line-strong hover:bg-white hover:text-ink',
+              'flex items-center gap-3 rounded-md border border-transparent px-3 py-2 text-sm font-medium no-underline transition-colors',
+              isActive
+                ? 'border-brand-200 bg-brand-50 text-brand-700'
+                : 'text-ink-muted hover:bg-surface-sunken hover:text-ink',
             )
           }
         >
@@ -102,17 +119,17 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
       </a>
 
       {/* Desktop sidebar */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r-2 border-ink bg-white lg:flex">
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-surface-raised lg:flex">
         <Brand organizationName={activeOrganization?.organizationName ?? 'SyncFix'} />
         {navigation}
-        <footer className="border-t border-line p-4 text-xs text-ink-subtle">
+        <footer className="border-t border-line p-4 text-xs leading-relaxed text-ink-subtle">
           SyncFix keeps CRM, billing and support records in sync. It never overwrites a mapped
           destination field without a rule.
         </footer>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center gap-3 border-b-2 border-ink bg-white px-5 py-3">
+        <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-surface-raised px-3 py-2.5 sm:gap-3 sm:px-5">
           <Button
             variant="ghost"
             size="sm"
@@ -133,7 +150,7 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
             onSwitch={(id) => void switchOrganization(id)}
           />
 
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
             <ThemeToggle />
             <ProfileMenu
               name={user?.displayName ?? ''}
@@ -145,12 +162,12 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
         </header>
 
         {mobileNavOpen ? (
-          <div id="mobile-nav" className="border-b border-line bg-white lg:hidden">
+          <div id="mobile-nav" className="border-b border-line bg-surface-raised lg:hidden">
             {navigation}
           </div>
         ) : null}
 
-        <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-5 py-8 sm:px-8">
+        <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
           {children}
         </main>
       </div>
@@ -160,13 +177,13 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
 
 function Brand({ organizationName }: { organizationName: string }) {
   return (
-    <div className="flex items-center gap-2 px-4 py-4">
-      <span className="flex h-9 w-9 items-center justify-center rounded-sm bg-ink text-white">
+    <div className="flex items-center gap-2.5 border-b border-line px-4 py-4">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-brand-600 text-white">
         <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true"><path d="M5 7h8a3 3 0 0 1 3 3v1M19 17h-8a3 3 0 0 1-3-3v-1M13 5l3 3-3 3M11 13l-3 3 3 3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </span>
       <span className="min-w-0">
-        <span className="block truncate text-sm font-bold text-ink">SYNC_FIX</span>
-        <span className="block truncate text-xs text-brand-700">{organizationName} :: CONTROL</span>
+        <span className="block truncate text-sm font-semibold text-ink">SyncFix</span>
+        <span className="block truncate text-xs text-ink-subtle">{organizationName}</span>
       </span>
     </div>
   );
@@ -190,7 +207,7 @@ function OrganizationSwitcher({
     const onPointerDown = (event: MouseEvent) => {
       if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
     };
-    const onKeyDown = (event: KeyboardEvent) => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false);
     };
     document.addEventListener('mousedown', onPointerDown);
@@ -204,21 +221,27 @@ function OrganizationSwitcher({
   if (memberships.length === 0) return null;
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative min-w-0">
       <button
         type="button"
-        className="flex items-center gap-2 rounded-lg border border-line-strong bg-white px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-surface-sunken"
+        className="flex max-w-[10rem] items-center gap-2 rounded-md border border-line-strong bg-surface-raised px-2.5 py-1.5 text-sm font-medium text-ink hover:bg-surface-sunken sm:max-w-[14rem] sm:px-3"
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-label={`Workspace: ${active?.organizationName ?? 'none selected'}. Change workspace`}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="max-w-[10rem] truncate">{active?.organizationName ?? 'Select organization'}</span>
-        <svg className="h-3 w-3 text-ink-subtle" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <span className="truncate">{active?.organizationName ?? 'Select workspace'}</span>
+        <svg className="h-3 w-3 shrink-0 text-ink-subtle" viewBox="0 0 20 20" fill="none" aria-hidden="true">
           <path d="m5 8 5 5 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
       {open ? (
-        <ul role="listbox" className="card absolute left-0 top-full z-40 mt-1 w-64 p-1 shadow-[var(--shadow-pop)]">
+        <ul
+          role="listbox"
+          aria-label="Workspaces"
+          onKeyDown={onMenuKeyDown}
+          className="card absolute left-0 top-full z-40 mt-1 w-64 p-1 shadow-pop"
+        >
           {memberships.map((membership) => (
             <li key={membership.organizationId}>
               <button
@@ -226,7 +249,7 @@ function OrganizationSwitcher({
                 role="option"
                 aria-selected={membership.organizationId === activeId}
                 className={classNames(
-                  'flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-[13px]',
+                  'flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm',
                   membership.organizationId === activeId
                     ? 'bg-brand-50 text-brand-700'
                     : 'text-ink hover:bg-surface-sunken',
@@ -237,7 +260,9 @@ function OrganizationSwitcher({
                 }}
               >
                 <span className="truncate">{membership.organizationName}</span>
-                <span className="ml-2 shrink-0 text-xs text-ink-subtle capitalize">{membership.role}</span>
+                <span className="ml-2 shrink-0 text-xs capitalize text-ink-subtle">
+                  {membership.role}
+                </span>
               </button>
             </li>
           ))}
@@ -266,7 +291,7 @@ function ProfileMenu({
     const onPointerDown = (event: MouseEvent) => {
       if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
     };
-    const onKeyDown = (event: KeyboardEvent) => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false);
     };
     document.addEventListener('mousedown', onPointerDown);
@@ -277,35 +302,47 @@ function ProfileMenu({
     };
   }, [open]);
 
+  const label = name || email;
+
   return (
     <div ref={containerRef} className="relative">
       <button
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label="Account menu"
         onClick={() => setOpen((value) => !value)}
-        className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] text-ink hover:bg-surface-sunken"
+        className="flex items-center gap-2 rounded-md px-1.5 py-1.5 text-sm text-ink hover:bg-surface-sunken sm:px-2"
       >
-        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-100 text-[11px] font-semibold text-brand-700">
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700">
           {(name || email || '?').slice(0, 1).toUpperCase()}
         </span>
-        <span className="hidden max-w-[10rem] truncate sm:block">{name || email}</span>
+        <span className="hidden max-w-[10rem] truncate md:block">{label}</span>
       </button>
       {open ? (
-        <div role="menu" className="card absolute right-0 top-full z-40 mt-1 w-56 p-1 shadow-[var(--shadow-pop)]">
+        <div
+          role="menu"
+          aria-label="Account"
+          onKeyDown={onMenuKeyDown}
+          className="card absolute right-0 top-full z-40 mt-1 w-60 p-1 shadow-pop"
+        >
           <div className="px-3 py-2">
-            <p className="truncate text-[13px] font-medium text-ink">{name}</p>
+            <p className="truncate text-sm font-medium text-ink">{name || 'Signed in'}</p>
             <p className="truncate text-xs text-ink-subtle">{email}</p>
           </div>
           <div className="my-1 h-px bg-line" />
-          <Link role="menuitem" to={settingsHref} className="block rounded-md px-3 py-2 text-[13px] text-ink no-underline hover:bg-surface-sunken">
-            Profile settings
+          <Link
+            role="menuitem"
+            to={settingsHref}
+            className="block rounded-md px-3 py-2 text-sm text-ink no-underline hover:bg-surface-sunken"
+          >
+            Workspace settings
           </Link>
           <button
             role="menuitem"
             type="button"
             onClick={onSignOut}
-            className="block w-full rounded-md px-3 py-2 text-left text-[13px] text-ink hover:bg-surface-sunken"
+            className="block w-full rounded-md px-3 py-2 text-left text-sm text-ink hover:bg-surface-sunken"
           >
             Sign out
           </button>

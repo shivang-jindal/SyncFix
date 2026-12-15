@@ -5,7 +5,7 @@ import { RUN_STEP_LABELS, RUN_TRIGGERS, RUN_STATUSES } from '@syncfix/shared';
 
 import { Modal } from '../components/Modal';
 import { Page } from '../components/Page';
-import { StatusBadge } from '../components/StatusBadge';
+import { StatusBadge, humanizeStatus } from '../components/StatusBadge';
 import {
   Button,
   Card,
@@ -13,6 +13,7 @@ import {
   ErrorState,
   Field,
   Select,
+  StatTile,
   TableSkeleton,
 } from '../components/ui';
 import { formatDateTime, formatDuration, formatNumber, relativeTime } from '../lib/format';
@@ -96,7 +97,7 @@ export function SyncRunsPage() {
                 <option value="all">All statuses</option>
                 {RUN_STATUSES.map((entry) => (
                   <option key={entry} value={entry}>
-                    {entry.replace('_', ' ')}
+                    {humanizeStatus(entry)}
                   </option>
                 ))}
               </Select>
@@ -115,7 +116,7 @@ export function SyncRunsPage() {
                 <option value="all">All triggers</option>
                 {RUN_TRIGGERS.map((entry) => (
                   <option key={entry} value={entry}>
-                    {entry.replace('_', ' ')}
+                    {humanizeStatus(entry)}
                   </option>
                 ))}
               </Select>
@@ -171,7 +172,7 @@ export function SyncRunsPage() {
                         <p className="mt-1 text-xs text-ink-subtle">Dry run</p>
                       ) : null}
                     </td>
-                    <td className="px-4 py-3 text-ink-muted">{run.triggerType.replace('_', ' ')}</td>
+                    <td className="px-4 py-3 text-ink-muted">{humanizeStatus(run.triggerType)}</td>
                     <td className="px-4 py-3 text-ink-muted">
                       <span title={formatDateTime(run.startedAt)}>
                         {relativeTime(run.startedAt)}
@@ -213,16 +214,22 @@ export function SyncRunsPage() {
         )}
 
         {runs.data && runs.data.totalPages > 1 ? (
-          <div className="flex items-center justify-between border-t border-line px-4 py-3 text-[13px] text-ink-muted">
+          <div className="flex items-center justify-between border-t border-line px-4 py-3 text-sm text-ink-muted">
             <span>
               Page {runs.data.page} of {runs.data.totalPages}
             </span>
             <div className="flex gap-2">
-              <Button size="sm" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>
+              <Button
+                size="sm"
+                aria-label="Previous page"
+                disabled={page <= 1}
+                onClick={() => setPage((value) => value - 1)}
+              >
                 Previous
               </Button>
               <Button
                 size="sm"
+                aria-label="Next page"
                 disabled={page >= runs.data.totalPages}
                 onClick={() => setPage((value) => value + 1)}
               >
@@ -257,10 +264,12 @@ export function SyncRunsPage() {
                 ['Updated', detail.data.run.updatedCount],
                 ['Failed', detail.data.run.failedCount],
               ].map(([label, value]) => (
-                <div key={String(label)} className="rounded-lg border border-line px-3 py-2">
-                  <p className="text-xs text-ink-subtle">{label}</p>
-                  <p className="text-lg font-semibold text-ink">{formatNumber(Number(value))}</p>
-                </div>
+                <StatTile
+                  key={String(label)}
+                  label={String(label)}
+                  value={formatNumber(Number(value))}
+                  tone={label === 'Failed' && Number(value) > 0 ? 'danger' : 'default'}
+                />
               ))}
             </div>
 
@@ -281,7 +290,7 @@ export function SyncRunsPage() {
                     className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-line px-3 py-2"
                   >
                     <div className="min-w-0">
-                      <p className="text-[13px] font-medium text-ink">
+                      <p className="text-sm font-medium text-ink">
                         {RUN_STEP_LABELS[step.stepName]}
                       </p>
                       {step.safeMessage ? (
@@ -314,7 +323,7 @@ export function SyncRunsPage() {
             {detail.data.run.errorCategories.length > 0 ? (
               <div>
                 <h3 className="mb-2 text-sm font-semibold text-ink">Errors by code</h3>
-                <ul className="space-y-1 text-[13px] text-ink-muted">
+                <ul className="space-y-1 text-sm text-ink-muted">
                   {detail.data.run.errorCategories.map((category) => (
                     <li key={category.errorCode} className="flex justify-between gap-3">
                       <span className="font-mono text-xs">{category.errorCode}</span>
@@ -326,7 +335,7 @@ export function SyncRunsPage() {
             ) : null}
 
             {detail.data.run.notes.length > 0 ? (
-              <ul className="space-y-1 rounded-lg bg-surface-sunken px-3 py-2 text-[13px] text-ink-muted">
+              <ul className="space-y-1 rounded-lg bg-surface-sunken px-3 py-2 text-sm text-ink-muted">
                 {detail.data.run.notes.map((note) => (
                   <li key={note}>{note}</li>
                 ))}

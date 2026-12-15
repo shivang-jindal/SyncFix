@@ -5,6 +5,7 @@ import type { OverviewSummary, SyncHealthReport } from '@syncfix/shared';
 import { Page } from '../components/Page';
 import { StatusBadge } from '../components/StatusBadge';
 import {
+  Badge,
   Button,
   Card,
   EmptyState,
@@ -12,6 +13,7 @@ import {
   Field,
   Select,
   Skeleton,
+  StatTile,
 } from '../components/ui';
 import { formatDateTime, formatDuration, formatNumber, formatPercent, relativeTime } from '../lib/format';
 import { messageOf } from '../lib/errors';
@@ -41,36 +43,6 @@ function windowParams(days: number): string {
   const to = new Date();
   const from = new Date(to.getTime() - days * 86_400_000);
   return `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`;
-}
-
-function Stat({
-  label,
-  value,
-  hint,
-  tone = 'default',
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-  tone?: 'default' | 'danger' | 'success';
-}) {
-  return (
-    <div className="rounded-lg border border-line bg-white px-4 py-3">
-      <p className="text-xs text-ink-subtle">{label}</p>
-      <p
-        className={
-          tone === 'danger'
-            ? 'mt-1 text-2xl font-semibold text-danger'
-            : tone === 'success'
-              ? 'mt-1 text-2xl font-semibold text-[color:var(--color-success)]'
-              : 'mt-1 text-2xl font-semibold text-ink'
-        }
-      >
-        {value}
-      </p>
-      {hint ? <p className="mt-1 text-xs text-ink-subtle">{hint}</p> : null}
-    </div>
-  );
 }
 
 export function ReportsPage() {
@@ -132,7 +104,7 @@ export function ReportsPage() {
           <p className="text-xs text-ink-subtle">{data.windowLabel}</p>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat
+            <StatTile
               label="Success rate"
               value={
                 data.successRatePercent === null ? 'No runs' : formatPercent(data.successRatePercent)
@@ -146,39 +118,39 @@ export function ReportsPage() {
                     : 'danger'
               }
             />
-            <Stat
+            <StatTile
               label="Active jobs"
               value={formatNumber(data.activeJobs)}
               hint={`${formatNumber(data.pausedJobs)} paused`}
             />
-            <Stat
+            <StatTile
               label="Open issues"
               value={formatNumber(data.openIssues)}
               hint={`${formatNumber(data.criticalIssues)} critical`}
               tone={data.criticalIssues > 0 ? 'danger' : 'default'}
             />
-            <Stat
+            <StatTile
               label="Records processed"
               value={formatNumber(data.recordsProcessed)}
               hint={`Last sync ${relativeTime(data.lastSyncAt)}`}
             />
-            <Stat
+            <StatTile
               label="Connections verified"
               value={formatNumber(data.connectionsVerified)}
               hint={`${formatNumber(data.connectionsNeedingAttention)} need attention`}
               tone={data.connectionsNeedingAttention > 0 ? 'danger' : 'success'}
             />
-            <Stat
+            <StatTile
               label="Runs in window"
               value={formatNumber(data.successfulRuns + data.partialRuns + data.failedRuns)}
               hint="Successful + partial + failed"
             />
-            <Stat
+            <StatTile
               label="Median run time"
               value={formatDuration(health.data?.totals.medianDurationMs ?? null)}
               hint="Across finished runs in the window"
             />
-            <Stat
+            <StatTile
               label="Failed records"
               value={formatNumber(health.data?.totals.failedRecords ?? 0)}
               hint={`${formatNumber(health.data?.totals.written ?? 0)} written`}
@@ -241,7 +213,7 @@ export function ReportsPage() {
           <div className="grid gap-4 lg:grid-cols-2">
             <Card title="Top error codes" description="Open issues in this window.">
               {data.topErrors.length === 0 ? (
-                <p className="text-[13px] text-ink-muted">No open issues in this window.</p>
+                <p className="text-sm text-ink-muted">No open issues in this window.</p>
               ) : (
                 <ul className="space-y-2">
                   {data.topErrors.map((error) => (
@@ -266,7 +238,7 @@ export function ReportsPage() {
                   {health.data.recurringErrors.map((error) => (
                     <li
                       key={error.errorCode}
-                      className="flex flex-wrap items-center justify-between gap-2 text-[13px]"
+                      className="flex flex-wrap items-center justify-between gap-2 text-sm"
                     >
                       <span className="font-mono text-xs text-ink-muted">{error.errorCode}</span>
                       <span className="text-ink-subtle">
@@ -277,7 +249,7 @@ export function ReportsPage() {
                   ))}
                 </ul>
               ) : (
-                <p className="text-[13px] text-ink-muted">
+                <p className="text-sm text-ink-muted">
                   No error repeats across jobs in this window.
                 </p>
               )}
@@ -287,6 +259,13 @@ export function ReportsPage() {
           <Card title="Per-job run totals" bodyClassName="p-0">
             {health.isPending ? (
               <Skeleton className="m-4 h-20" />
+            ) : health.isError ? (
+              <div className="p-4">
+                <ErrorState
+                  message={messageOf(health.error)}
+                  onRetry={() => void health.refetch()}
+                />
+              </div>
             ) : health.data && health.data.byJob.length > 0 ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -351,20 +330,17 @@ export function ReportsPage() {
               <div>
                 <div className="flex flex-wrap gap-2 border-b border-line px-4 py-3">
                   {Object.keys(queue.data.stats).length === 0 ? (
-                    <span className="text-[13px] text-ink-subtle">No background jobs yet.</span>
+                    <span className="text-sm text-ink-subtle">No background jobs yet.</span>
                   ) : (
                     Object.entries(queue.data.stats).map(([status, count]) => (
-                      <span
-                        key={status}
-                        className="rounded-full bg-surface-sunken px-2.5 py-1 text-xs text-ink-muted"
-                      >
+                      <Badge key={status} tone="neutral">
                         {status}: {formatNumber(count)}
-                      </span>
+                      </Badge>
                     ))
                   )}
                 </div>
                 {queue.data.deadLetter.length === 0 ? (
-                  <p className="px-4 py-4 text-[13px] text-ink-subtle">Dead letter is empty.</p>
+                  <p className="px-4 py-4 text-sm text-ink-subtle">Dead letter is empty.</p>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">

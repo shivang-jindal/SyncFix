@@ -1,29 +1,218 @@
 @import 'tailwindcss';
+
+/* -------------------------------------------------------------------------- */
+/* Design tokens                                                              */
+/* Every colour, size and radius in the client comes from this file.          */
+/* -------------------------------------------------------------------------- */
 @theme {
-  --font-sans: 'DM Mono', 'SFMono-Regular', monospace;
-  --color-brand-50: #e8f0ff; --color-brand-100: #d6e4ff; --color-brand-200: #b2cbff; --color-brand-300: #86aaff; --color-brand-400: #628cff; --color-brand-500: #4169e1; --color-brand-600: #3154c6; --color-brand-700: #29449f; --color-brand-800: #243a80; --color-brand-900: #203466;
-  --color-surface: #f6f7fb; --color-surface-raised: #fff; --color-surface-sunken: #e8ebf3; --color-ink: #20243a; --color-ink-muted: #626a86; --color-ink-subtle: #8d95ad; --color-line: #d9deeb; --color-line-strong: #b8c0d5;
-  --color-success: #15803d; --color-success-soft: #e5f5e9; --color-warning: #c2410c; --color-warning-soft: #fff0e5; --color-danger: #be123c; --color-danger-soft: #fde8ef; --color-info: #4169e1; --color-info-soft: #e8f0ff;
-  --radius-card: 0.2rem; --shadow-card: 3px 3px 0 rgb(32 36 58 / .08); --shadow-pop: 6px 8px 0 rgb(32 36 58 / .12);
+  --font-sans: 'DM Mono', ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Menlo, monospace;
+  --font-mono: 'DM Mono', ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Menlo, monospace;
+
+  /* Type scale: 11 / 12 / 13 / 14 / 16 / 20 / 24 px */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1.45;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.55;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.6;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.45;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.3;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 1.25;
+
+  /* One accent: the brand blue. */
+  --color-brand-50: #eef3ff;
+  --color-brand-100: #dde7ff;
+  --color-brand-200: #bfd0ff;
+  --color-brand-300: #96b1ff;
+  --color-brand-400: #6b8dfa;
+  --color-brand-500: #4169e1;
+  --color-brand-600: #3154c6;
+  --color-brand-700: #29449f;
+  --color-brand-800: #243a80;
+  --color-brand-900: #1f2f63;
+
+  /* Neutral surfaces and text (light theme). */
+  --color-surface: #f5f6fa;
+  --color-surface-raised: #ffffff;
+  --color-surface-sunken: #eceef4;
+  --color-ink: #1c2030;
+  --color-ink-muted: #4f566e;
+  --color-ink-subtle: #5f6880;
+  --color-line: #e0e3ec;
+  --color-line-strong: #c3c8d6;
+
+  /* Status colours are text-safe on their soft backgrounds. */
+  --color-success: #116b33;
+  --color-success-soft: #e6f5ec;
+  --color-warning: #a83a0a;
+  --color-warning-soft: #fdf0e4;
+  --color-danger: #b3123a;
+  --color-danger-soft: #fbe7ee;
+  --color-danger-solid: #b3123a;
+  --color-info: #29449f;
+  --color-info-soft: #e8eefc;
+  --color-overlay: #0a0f19;
+
+  /* Provider marks keep their official colours, defined here as tokens. */
+  --color-google-blue: #4285f4;
+  --color-google-green: #34a853;
+  --color-google-yellow: #fbbc05;
+  --color-google-red: #ea4335;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 6px;
+  --radius-xl: 10px;
+  --radius-card: 8px;
+
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.05), 0 1px 3px rgb(16 24 40 / 0.08);
+  --shadow-pop: 0 12px 32px -12px rgb(16 24 40 / 0.35), 0 2px 8px rgb(16 24 40 / 0.08);
 }
+
 @layer base {
-  :root { color-scheme: light; --focus-ring: #f97316; } * { border-color: var(--color-line); }
-  body { margin: 0; background: repeating-linear-gradient(0deg, transparent 0 31px, rgb(65 105 225 / .035) 32px), var(--color-surface-sunken); color: var(--color-ink); font-family: var(--font-sans); font-size: 13px; line-height: 1.6; }
-  h1, h2, h3, h4 { margin: 0; font-weight: 700; letter-spacing: -.04em; color: var(--color-ink); } h1 { font-size: 1.55rem; } h2 { font-size: 1.05rem; } h3 { font-size: .9rem; }
-  a { color: var(--color-brand-700); text-underline-offset: 3px; } :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  :root {
+    color-scheme: light;
+    --focus-ring: var(--color-brand-500);
+  }
+
+  * {
+    border-color: var(--color-line);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-surface-sunken);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    margin: 0;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--color-ink);
+    text-wrap: balance;
+  }
+
+  h1 {
+    font-size: var(--text-xl);
+    line-height: 1.3;
+  }
+
+  h2 {
+    font-size: var(--text-lg);
+  }
+
+  h3 {
+    font-size: var(--text-base);
+  }
+
+  a {
+    color: var(--color-brand-700);
+    text-underline-offset: 3px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-brand-200);
+    color: var(--color-brand-900);
+  }
 }
-@layer components { .card { background: var(--color-surface-raised); border: 1px solid var(--color-line-strong); border-radius: var(--radius-card); box-shadow: var(--shadow-card); } .tabular { font-variant-numeric: tabular-nums; } .skip-link { position: absolute; left: -9999px; top: 0; z-index: 100; padding: 8px 16px; background: var(--color-ink); color: #fff; } .skip-link:focus { left: 0; } }
+
+@layer components {
+  .card {
+    background: var(--color-surface-raised);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .skip-link {
+    position: absolute;
+    left: -9999px;
+    top: 0;
+    z-index: 100;
+    padding: 8px 16px;
+    background: var(--color-ink);
+    color: var(--color-surface-raised);
+  }
+
+  .skip-link:focus {
+    left: 0;
+  }
+
+  /* Kicker + summary panel used on list pages. */
+  .dashboard-hero {
+    border: 1px solid var(--color-line);
+    background: var(--color-surface-raised);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  .dashboard-kicker {
+    color: var(--color-brand-700);
+    font-size: var(--text-2xs);
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+}
+
 html[data-theme='dark'] {
   color-scheme: dark;
-  --color-surface: #111827; --color-surface-raised: #1b2435; --color-surface-sunken: #0b1220;
-  --color-ink: #eef2ff; --color-ink-muted: #aeb8d0; --color-ink-subtle: #75809d;
-  --color-line: #2e3b58; --color-line-strong: #465679;
-  --color-brand-50: #202f60; --color-brand-100: #2b407b; --color-brand-700: #9db5ff; --color-brand-800: #c9d6ff;
+  --color-surface: #0f1522;
+  --color-surface-raised: #171f2f;
+  --color-surface-sunken: #0a0f19;
+  --color-ink: #eef1f8;
+  --color-ink-muted: #b6bfd4;
+  --color-ink-subtle: #8b95b1;
+  --color-line: #263149;
+  --color-line-strong: #3a4866;
+  --color-brand-50: #1c2a55;
+  --color-brand-100: #24366c;
+  --color-brand-200: #2f4687;
+  --color-brand-300: #4160ad;
+  --color-brand-700: #9db5ff;
+  --color-brand-800: #c9d6ff;
+  --color-success: #7fd39b;
+  --color-success-soft: #12291b;
+  --color-warning: #f0a35e;
+  --color-warning-soft: #2c1d0f;
+  --color-danger: #f28ba8;
+  --color-danger-soft: #2e121c;
+  --color-info: #a8bdff;
+  --color-info-soft: #172344;
 }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
-.dashboard-hero { border: 1px solid var(--color-line-strong); background: linear-gradient(135deg, #fff, #edf1ff); box-shadow: 4px 4px 0 rgb(32 36 58 / .1); }
-.dashboard-kicker { color: var(--color-brand-700); font-size: .7rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-.dashboard-mini-stat { border: 1px solid var(--color-line-strong); background: var(--color-surface-raised); padding: .75rem; }
-.dashboard-mini-stat span { display: block; color: var(--color-ink-muted); font-size: .7rem; text-transform: uppercase; }
-.dashboard-mini-stat strong { display: block; margin-top: .25rem; font-size: 1.5rem; }
-html[data-theme='dark'] .dashboard-hero { background: linear-gradient(135deg, #1b2435, #202f60); }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

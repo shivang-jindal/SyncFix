@@ -26,6 +26,7 @@ import {
   EmptyState,
   ErrorState,
   Field,
+  FormError,
   Input,
   Select,
   TableSkeleton,
@@ -339,7 +340,7 @@ export function SyncJobsPage() {
                         ) : null}
                       </td>
                       <td className="px-4 py-3 text-ink-muted">
-                        <p className="text-[13px]">
+                        <p className="text-sm">
                           {job.sourceConnectionName} · {job.sourceEntity}
                         </p>
                         <p className="text-xs text-ink-subtle">
@@ -391,7 +392,7 @@ export function SyncJobsPage() {
                         {job.openIssueCount === 0 ? (
                           <span className="text-xs text-ink-subtle">None</span>
                         ) : (
-                          <span className="text-[13px] font-medium text-danger">
+                          <span className="text-sm font-medium text-danger">
                             {job.openIssueCount} open
                           </span>
                         )}
@@ -469,6 +470,15 @@ export function SyncJobsPage() {
                 !form.sourceEntity ||
                 !form.destinationEntity
               }
+              title={
+                !form.name ||
+                !form.sourceConnectionId ||
+                !form.destinationConnectionId ||
+                !form.sourceEntity ||
+                !form.destinationEntity
+                  ? 'Fill in the name, both connections and both entities first.'
+                  : undefined
+              }
               onClick={() => {
                 setFormError(null);
                 create.mutate();
@@ -487,14 +497,7 @@ export function SyncJobsPage() {
             create.mutate();
           }}
         >
-          {formError ? (
-            <p
-              role="alert"
-              className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger sm:col-span-2"
-            >
-              {formError}
-            </p>
-          ) : null}
+          <FormError message={formError} className="sm:col-span-2" />
           <Field label="Name" required className="sm:col-span-2">
             {({ id, describedBy, invalid }) => (
               <Input
@@ -648,6 +651,11 @@ export function SyncJobsPage() {
               variant="primary"
               disabled={!canSaveMappings}
               loading={saveMappings.isPending}
+              title={
+                canSaveMappings
+                  ? undefined
+                  : 'Add at least one mapping with both a source and a destination field.'
+              }
               onClick={() =>
                 mappingJob &&
                 saveMappings.mutate({ id: mappingJob.id, mappings: mappingDraft })
@@ -658,27 +666,25 @@ export function SyncJobsPage() {
           </>
         }
       >
-        {mappingError ? (
-          <p
-            role="alert"
-            className="mb-3 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger"
-          >
-            {mappingError}
-          </p>
-        ) : null}
+        <FormError message={mappingError} className="mb-3" />
 
         {mappings.isPending ? (
           <TableSkeleton rows={3} columns={4} />
+        ) : mappings.isError ? (
+          <ErrorState message={messageOf(mappings.error)} onRetry={() => void mappings.refetch()} />
         ) : (
           <div className="space-y-3">
             {mappingDraft.length === 0 ? (
-              <p className="text-[13px] text-ink-muted">
+              <p className="text-sm text-ink-muted">
                 No mappings yet. A job cannot be enabled until at least one source field maps to a
                 destination field.
               </p>
             ) : null}
             {mappingDraft.map((mapping, index) => (
-              <div key={index} className="rounded-lg border border-line p-3">
+              <fieldset key={index} className="rounded-md border border-line p-3">
+                <legend className="px-1 text-xs font-medium text-ink-muted">
+                  Mapping {index + 1}
+                </legend>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="Source field" required>
                     {({ id }) => (
@@ -804,7 +810,7 @@ export function SyncJobsPage() {
                     </Field>
                   ))}
                 </div>
-              </div>
+              </fieldset>
             ))}
             <Button
               onClick={() => setMappingDraft((current) => [...current, { ...EMPTY_MAPPING }])}

@@ -4,7 +4,7 @@ import { Button, Card, EmptyState } from '../components/ui';
 
 export function NotFoundPage() {
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
+    <div className="flex min-h-[60vh] items-center justify-center px-4 py-10">
       <Card className="w-full max-w-md">
         <EmptyState
           title="Page not found"

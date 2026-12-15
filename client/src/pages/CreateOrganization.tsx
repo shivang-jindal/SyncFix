@@ -4,7 +4,8 @@ import { useMutation } from '@tanstack/react-query';
 
 import { createOrganizationSchema, SUPPORTED_CURRENCIES } from '@syncfix/shared';
 
-import { Button, Card, Field, Input, Select } from '../components/ui';
+import { Button, Card, Field, FormError, Input, Select } from '../components/ui';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { api, ApiError } from '../lib/api';
 import { useSession } from '../lib/session';
 
@@ -64,7 +65,7 @@ export function CreateOrganizationPage() {
     },
     onSuccess: async (result) => {
       await refresh();
-      navigate(`/${result.organization.id}/settings`, { replace: true });
+      navigate(`/${result.organization.id}/organization`, { replace: true });
     },
   });
 
@@ -74,12 +75,21 @@ export function CreateOrganizationPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-surface-sunken px-4 py-10">
-      <Card className="w-full max-w-lg">
-        <div className="px-5 py-5">
+      <div className="w-full max-w-lg">
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-md bg-brand-600 text-white">
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true"><path d="M5 7h8a3 3 0 0 1 3 3v1M19 17h-8a3 3 0 0 1-3-3v-1M13 5l3 3-3 3M11 13l-3 3 3 3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </span>
+            <span className="text-base font-semibold text-ink">SyncFix</span>
+          </div>
+          <ThemeToggle />
+        </div>
+        <Card className="w-full" bodyClassName="p-5 sm:p-6">
           <h1 className="text-lg">Set up your business workspace</h1>
-          <p className="mt-1 text-[13px] text-ink-muted">
+          <p className="mt-1 text-sm text-ink-muted">
             Country, timezone and base currency are used for run schedules, report cut-offs and exports.
-            You can change them later in Settings.
+            You can change them later in Workspace settings.
           </p>
 
           <form
@@ -91,16 +101,15 @@ export function CreateOrganizationPage() {
             }}
             noValidate
           >
-            <p
-              role="alert"
-              className={
+            <FormError
+              message={
                 mutation.error instanceof ApiError
-                  ? 'rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-[color:var(--color-danger)]'
-                  : 'hidden'
+                  ? mutation.error.message
+                  : mutation.error
+                    ? 'Could not create the workspace. Try again.'
+                    : null
               }
-            >
-              {mutation.error instanceof ApiError ? mutation.error.message : ''}
-            </p>
+            />
 
             <Field label="Business name" required error={errors.name?.[0]}>
               {({ id, describedBy, invalid }) => (
@@ -179,8 +188,8 @@ export function CreateOrganizationPage() {
               Create workspace
             </Button>
           </form>
-        </div>
-      </Card>
+        </Card>
+      </div>
     </div>
   );
 }

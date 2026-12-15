@@ -18,6 +18,7 @@ import {
   EmptyState,
   ErrorState,
   Field,
+  FormError,
   Input,
   Select,
   TableSkeleton,
@@ -278,7 +279,7 @@ export function WebhookEndpointsPage() {
                           <p className="font-mono text-xs text-ink-muted">
                             {event.externalEventId ?? 'no external id'}
                           </p>
-                          <p className="mt-0.5 max-w-xs truncate font-mono text-[11px] text-ink-subtle">
+                          <p className="mt-0.5 max-w-xs truncate font-mono text-2xs text-ink-subtle">
                             {event.payloadHash}
                           </p>
                         </td>
@@ -310,13 +311,14 @@ export function WebhookEndpointsPage() {
                 </table>
               </div>
               {events.data && events.data.totalPages > 1 ? (
-                <div className="flex items-center justify-between border-t border-line px-4 py-3 text-[13px] text-ink-muted">
+                <div className="flex items-center justify-between border-t border-line px-4 py-3 text-sm text-ink-muted">
                   <span>
                     Page {events.data.page} of {events.data.totalPages}
                   </span>
                   <div className="flex gap-2">
                     <Button
                       size="sm"
+                      aria-label="Previous page"
                       disabled={eventPage <= 1}
                       onClick={() => setEventPage((value) => value - 1)}
                     >
@@ -324,6 +326,7 @@ export function WebhookEndpointsPage() {
                     </Button>
                     <Button
                       size="sm"
+                      aria-label="Next page"
                       disabled={eventPage >= events.data.totalPages}
                       onClick={() => setEventPage((value) => value + 1)}
                     >
@@ -365,14 +368,7 @@ export function WebhookEndpointsPage() {
         }
       >
         <div className="space-y-4">
-          {formError ? (
-            <p
-              role="alert"
-              className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger"
-            >
-              {formError}
-            </p>
-          ) : null}
+          <FormError message={formError} />
           <Field label="Name" required>
             {({ id, describedBy, invalid }) => (
               <Input
@@ -429,7 +425,7 @@ export function WebhookEndpointsPage() {
                 </Button>
               </div>
             </div>
-            <p className="text-[13px] text-ink-muted">
+            <p className="text-sm text-ink-muted">
               Sign each request body with HMAC-SHA256 using this secret and send the digest in the
               configured signature header, plus a timestamp header. Requests older than five minutes
               are rejected.
@@ -476,8 +472,8 @@ export function WebhookEndpointsPage() {
       >
         {eventDetail ? (
           <div className="space-y-3">
-            <p className="text-[13px] text-ink-muted">
-              Stored after redaction. Fields configured as sensitive in organization settings never
+            <p className="text-sm text-ink-muted">
+              Stored after redaction. Fields configured as sensitive in workspace settings never
               reach the database.
             </p>
             {eventDetail.redactedPayload ? (
@@ -485,7 +481,7 @@ export function WebhookEndpointsPage() {
                 {JSON.stringify(eventDetail.redactedPayload, null, 2)}
               </pre>
             ) : (
-              <p className="text-[13px] text-ink-subtle">
+              <p className="text-sm text-ink-subtle">
                 No payload was stored for this event (it was rejected before the body was accepted).
               </p>
             )}

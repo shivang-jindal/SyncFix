@@ -12,6 +12,7 @@ import {
   Card,
   ErrorState,
   Field,
+  FormError,
   Input,
   Select,
   Skeleton,
@@ -163,7 +164,7 @@ export function OrganizationPage() {
         timezone: details.timezone.trim(),
       }),
     onSuccess: () => {
-      toast.success('Organization details saved.');
+      toast.success('Workspace details saved.');
       void queryClient.invalidateQueries({ queryKey: ['organization'] });
       void refresh();
     },
@@ -254,7 +255,7 @@ export function OrganizationPage() {
 
   return (
     <Page
-      title="Organization"
+      title="Workspace"
       description="Workspace identity, sync policy, people and the audit trail. Changes are recorded in the audit log."
     >
       <div className="space-y-6">
@@ -272,14 +273,7 @@ export function OrganizationPage() {
                 saveDetails.mutate();
               }}
             >
-              {formError ? (
-                <p
-                  role="alert"
-                  className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger sm:col-span-2"
-                >
-                  {formError}
-                </p>
-              ) : null}
+              <FormError message={formError} className="sm:col-span-2" />
               <Field label="Workspace name" required>
                 {({ id, describedBy, invalid }) => (
                   <Input
@@ -325,12 +319,17 @@ export function OrganizationPage() {
                   />
                 )}
               </Field>
-              <div className="flex items-center gap-3 sm:col-span-2">
+              <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
                 <Button
                   variant="primary"
                   type="submit"
                   loading={saveDetails.isPending}
                   disabled={!can('settings.manage')}
+                  title={
+                    can('settings.manage')
+                      ? undefined
+                      : 'Your role cannot edit workspace settings.'
+                  }
                 >
                   Save details
                 </Button>
@@ -338,6 +337,11 @@ export function OrganizationPage() {
                   Base currency {org.data?.organization.baseCurrency ?? '-'} · created{' '}
                   {formatDateTime(org.data?.organization.createdAt)}
                 </p>
+                {!can('settings.manage') ? (
+                  <p className="w-full text-xs text-ink-subtle">
+                    Read only: your role cannot change workspace details.
+                  </p>
+                ) : null}
               </div>
             </form>
           )}
@@ -436,6 +440,11 @@ export function OrganizationPage() {
                   type="submit"
                   loading={saveSettings.isPending}
                   disabled={!can('settings.manage')}
+                  title={
+                    can('settings.manage')
+                      ? undefined
+                      : 'Your role cannot edit sync policy.'
+                  }
                 >
                   Save policy
                 </Button>
@@ -444,6 +453,11 @@ export function OrganizationPage() {
                   worker {runtime.data?.runtime.workerEnabled ? 'enabled' : 'disabled'} ·{' '}
                   {runtime.data?.runtime.environment}
                 </span>
+                {!can('settings.manage') ? (
+                  <span className="text-xs text-ink-subtle">
+                    Read only: your role cannot change the sync policy.
+                  </span>
+                ) : null}
               </div>
             </form>
           )}
@@ -555,8 +569,15 @@ export function OrganizationPage() {
           <Card title="Pending invitations" bodyClassName="p-0">
             {invitations.isPending ? (
               <TableSkeleton rows={2} columns={4} />
+            ) : invitations.isError ? (
+              <div className="p-4">
+                <ErrorState
+                  message={messageOf(invitations.error)}
+                  onRetry={() => void invitations.refetch()}
+                />
+              </div>
             ) : (invitations.data?.invitations.length ?? 0) === 0 ? (
-              <p className="px-4 py-4 text-[13px] text-ink-subtle">No pending invitations.</p>
+              <p className="px-4 py-4 text-sm text-ink-subtle">No pending invitations.</p>
             ) : (
               <ul className="divide-y divide-line">
                 {invitations.data?.invitations.map((invitation) => (
@@ -602,7 +623,7 @@ export function OrganizationPage() {
                 <ErrorState message={messageOf(audit.error)} />
               </div>
             ) : (audit.data?.items.length ?? 0) === 0 ? (
-              <p className="px-4 py-4 text-[13px] text-ink-subtle">No audit events yet.</p>
+              <p className="px-4 py-4 text-sm text-ink-subtle">No audit events yet.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -621,7 +642,7 @@ export function OrganizationPage() {
                         <td className="px-4 py-3 font-mono text-xs text-ink">{event.action}</td>
                         <td className="px-4 py-3 text-xs text-ink-muted">
                           {event.entityType}
-                          <p className="max-w-[10rem] truncate font-mono text-[11px] text-ink-subtle">
+                          <p className="max-w-[10rem] truncate font-mono text-2xs text-ink-subtle">
                             {event.entityId ?? '-'}
                           </p>
                         </td>
@@ -629,7 +650,10 @@ export function OrganizationPage() {
                           {formatDateTime(event.createdAt)}
                         </td>
                         <td className="px-4 py-3">
-                          <p className="max-w-md truncate font-mono text-[11px] text-ink-subtle">
+                          <p
+                            className="max-w-md truncate font-mono text-2xs text-ink-subtle"
+                            title={JSON.stringify(event.metadata)}
+                          >
                             {JSON.stringify(event.metadata)}
                           </p>
                         </td>
@@ -664,6 +688,9 @@ export function OrganizationPage() {
               variant="primary"
               loading={sendInvite.isPending}
               disabled={!invite.email.includes('@')}
+              title={
+                invite.email.includes('@') ? undefined : 'Enter a valid email address first.'
+              }
               onClick={() => {
                 setFormError(null);
                 sendInvite.mutate();
@@ -675,14 +702,7 @@ export function OrganizationPage() {
         }
       >
         <div className="space-y-4">
-          {formError ? (
-            <p
-              role="alert"
-              className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger"
-            >
-              {formError}
-            </p>
-          ) : null}
+          <FormError message={formError} />
           <Field label="Email" required>
             {({ id, describedBy, invalid }) => (
               <Input

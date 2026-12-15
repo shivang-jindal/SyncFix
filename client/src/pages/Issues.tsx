@@ -19,20 +19,24 @@ import {
 
 import { Modal } from '../components/Modal';
 import { Page } from '../components/Page';
-import { StatusBadge } from '../components/StatusBadge';
+import { StatusBadge, humanizeStatus } from '../components/StatusBadge';
 import { useToast } from '../components/Toast';
 import {
   Button,
   Card,
+  Checkbox,
   EmptyState,
   ErrorState,
   Field,
+  FormError,
   Input,
   Select,
+  StatTile,
   TableSkeleton,
+  Tabs,
   Textarea,
 } from '../components/ui';
-import { classNames, formatDateTime, formatNumber, relativeTime } from '../lib/format';
+import { formatDateTime, formatNumber, relativeTime } from '../lib/format';
 import { messageOf } from '../lib/errors';
 import { useOrgApi } from '../lib/orgApi';
 
@@ -261,27 +265,20 @@ export function IssuesPage() {
         </Button>
       }
     >
-      <div role="tablist" aria-label="Issue views" className="mb-4 flex flex-wrap gap-2">
-        {ISSUE_TABS.map((entry) => (
-          <button
-            key={entry.key}
-            id={`issue-tab-${entry.key}`}
-            role="tab"
-            type="button"
-            aria-selected={tab === entry.key}
-            aria-controls={`issue-panel-${entry.key}`}
-            className={classNames(
-              'rounded-lg border px-3 py-1.5 text-[13px] font-medium transition-colors',
-              tab === entry.key
-                ? 'border-brand-300 bg-brand-50 text-brand-700'
-                : 'border-line-strong bg-white text-ink-muted hover:bg-surface-sunken hover:text-ink',
-            )}
-            onClick={() => setTab(entry.key)}
-          >
-            {entry.label}
-            {entry.key === 'drift' && drift.data ? ` (${drift.data.total})` : null}
-          </button>
-        ))}
+      <div className="mb-4">
+        <Tabs
+          tabs={ISSUE_TABS.map((entry) => ({
+            key: entry.key,
+            label:
+              entry.key === 'drift' && drift.data
+                ? `${entry.label} (${formatNumber(drift.data.total)})`
+                : entry.label,
+          }))}
+          value={tab}
+          onChange={setTab}
+          label="Issue views"
+          idPrefix="issue"
+        />
       </div>
 
       <div
@@ -308,7 +305,7 @@ export function IssuesPage() {
                   <option value="all">All</option>
                   {ISSUE_STATUSES.map((entry) => (
                     <option key={entry} value={entry}>
-                      {entry}
+                      {humanizeStatus(entry)}
                     </option>
                   ))}
                 </Select>
@@ -324,7 +321,7 @@ export function IssuesPage() {
                   <option value="all">All</option>
                   {ISSUE_SEVERITIES.map((entry) => (
                     <option key={entry} value={entry}>
-                      {entry}
+                      {humanizeStatus(entry)}
                     </option>
                   ))}
                 </Select>
@@ -390,7 +387,7 @@ export function IssuesPage() {
                         ) : null}
                       </td>
                       <td className="px-4 py-3 text-ink-muted">
-                        <p className="text-[13px]">{entry.syncJobName}</p>
+                        <p className="text-sm">{entry.syncJobName}</p>
                         <p className="font-mono text-xs text-ink-subtle">
                           {entry.recordKey ?? 'not record-specific'}
                         </p>
@@ -421,25 +418,25 @@ export function IssuesPage() {
         </Card>
       ) : tab === 'drift' ? (
         <div>
-          <div className="dashboard-hero mb-4 grid gap-4 p-4 sm:grid-cols-[1fr_auto] sm:p-5">
+          <div className="dashboard-hero mb-4 grid gap-4 p-5 sm:grid-cols-[1fr_auto]">
             <div>
               <p className="dashboard-kicker">Drift detection</p>
-              <h2 className="mt-1 text-xl">Unknown source fields, surfaced before they are lost.</h2>
-              <p className="mt-1 max-w-2xl text-[13px] text-ink-muted">
+              <h2 className="mt-1.5 text-lg">Unknown source fields, surfaced before they are lost.</h2>
+              <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">
                 The engine compares each page against the fields it already knows. Anything new is
                 recorded as an issue instead of being dropped, and stays here until a human maps it
                 or acknowledges it.
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-2 self-start">
-              <div className="dashboard-mini-stat">
-                <span>Findings</span>
-                <strong>{drift.data ? formatNumber(drift.data.total) : '—'}</strong>
-              </div>
-              <div className="dashboard-mini-stat">
-                <span>Jobs on page</span>
-                <strong>{new Set(driftItems.map((entry) => entry.syncJobId)).size}</strong>
-              </div>
+            <div className="grid grid-cols-2 gap-2 self-start sm:min-w-64">
+              <StatTile
+                label="Findings"
+                value={drift.data ? formatNumber(drift.data.total) : '—'}
+              />
+              <StatTile
+                label="Jobs on page"
+                value={new Set(driftItems.map((entry) => entry.syncJobId)).size}
+              />
             </div>
           </div>
 
@@ -486,7 +483,7 @@ export function IssuesPage() {
                           <StatusBadge status={entry.severity} />
                           <StatusBadge status={entry.status} />
                         </div>
-                        <p className="mt-1 max-w-2xl text-[13px] text-ink-muted">{entry.safeMessage}</p>
+                        <p className="mt-1 max-w-2xl text-sm text-ink-muted">{entry.safeMessage}</p>
                         {entry.unknownFields.length > 0 ? (
                           <div className="mt-2 flex flex-wrap gap-1.5">
                             {entry.unknownFields.map((field) => (
@@ -566,26 +563,24 @@ export function IssuesPage() {
         </div>
       ) : (
         <div>
-          <div className="dashboard-hero mb-4 grid gap-4 p-4 sm:grid-cols-[1fr_auto] sm:p-5">
+          <div className="dashboard-hero mb-4 grid gap-4 p-5 sm:grid-cols-[1fr_auto]">
             <div>
               <p className="dashboard-kicker">Repair audit trail</p>
-              <h2 className="mt-1 text-xl">Who did what, and whether it actually worked.</h2>
-              <p className="mt-1 max-w-2xl text-[13px] text-ink-muted">
+              <h2 className="mt-1.5 text-lg">Who did what, and whether it actually worked.</h2>
+              <p className="mt-1.5 max-w-2xl text-sm text-ink-muted">
                 Every retry, skip and resolve is an attempt with an outcome. Rejected attempts are
                 kept too, so a blocked repair is evidence rather than a silent no-op.
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-2 self-start">
-              <div className="dashboard-mini-stat">
-                <span>Attempts</span>
-                <strong>{activity.data ? formatNumber(activity.data.total) : '—'}</strong>
-              </div>
-              <div className="dashboard-mini-stat">
-                <span>Page</span>
-                <strong>
-                  {activity.data ? `${activity.data.page}/${activity.data.totalPages}` : '—'}
-                </strong>
-              </div>
+            <div className="grid grid-cols-2 gap-2 self-start sm:min-w-64">
+              <StatTile
+                label="Attempts"
+                value={activity.data ? formatNumber(activity.data.total) : '—'}
+              />
+              <StatTile
+                label="Page"
+                value={activity.data ? `${activity.data.page}/${activity.data.totalPages}` : '—'}
+              />
             </div>
           </div>
 
@@ -681,7 +676,7 @@ export function IssuesPage() {
                           <StatusBadge status={entry.status} />
                         </td>
                         <td className="px-4 py-3 text-ink-muted">
-                          <p className="text-[13px]">{ISSUE_TYPE_LABELS[entry.issueType]}</p>
+                          <p className="text-sm">{ISSUE_TYPE_LABELS[entry.issueType]}</p>
                           <p className="text-xs text-ink-subtle">{entry.syncJobName}</p>
                         </td>
                         <td className="px-4 py-3">
@@ -704,7 +699,7 @@ export function IssuesPage() {
             )}
 
             {activity.data && activity.data.totalPages > 1 ? (
-              <div className="flex items-center justify-between border-t border-line px-4 py-3 text-[13px] text-ink-muted">
+              <div className="flex items-center justify-between border-t border-line px-4 py-3 text-sm text-ink-muted">
                 <span>
                   Page {activity.data.page} of {activity.data.totalPages}
                 </span>
@@ -749,6 +744,11 @@ export function IssuesPage() {
               <Button
                 variant="secondary"
                 disabled={issue.status === 'resolved' || issue.status === 'skipped'}
+                title={
+                  issue.status === 'resolved' || issue.status === 'skipped'
+                    ? 'This issue is already closed.'
+                    : 'Close the issue with a written reason.'
+                }
                 onClick={() => openAction('skip')}
               >
                 Skip
@@ -756,6 +756,11 @@ export function IssuesPage() {
               <Button
                 variant="secondary"
                 disabled={issue.status === 'resolved' || issue.status === 'skipped'}
+                title={
+                  issue.status === 'resolved' || issue.status === 'skipped'
+                    ? 'This issue is already closed.'
+                    : 'Mark the issue as resolved with a written reason.'
+                }
                 onClick={() => openAction('resolve')}
               >
                 Resolve
@@ -763,6 +768,13 @@ export function IssuesPage() {
               <Button
                 variant="primary"
                 disabled={!issue.canRetry || issue.status === 'resolved' || issue.status === 'skipped'}
+                title={
+                  !issue.canRetry
+                    ? (issue.retryBlockedReason ?? 'This issue cannot be retried safely.')
+                    : issue.status === 'resolved' || issue.status === 'skipped'
+                      ? 'This issue is already closed.'
+                      : 'Re-run only this record and keep an audit trail.'
+                }
                 onClick={() => openAction('retry')}
               >
                 Retry safely
@@ -777,7 +789,7 @@ export function IssuesPage() {
           <ErrorState message={messageOf(detail.error)} onRetry={() => void detail.refetch()} />
         ) : issue ? (
           <div className="space-y-4">
-            <dl className="grid gap-2 text-[13px] sm:grid-cols-2">
+            <dl className="grid gap-2 text-sm sm:grid-cols-2">
               <div>
                 <dt className="text-xs text-ink-subtle">Status</dt>
                 <dd>
@@ -810,14 +822,14 @@ export function IssuesPage() {
 
             <div className="rounded-lg border border-line px-3 py-2">
               <p className="text-xs font-medium text-ink-muted">Probable next step</p>
-              <p className="mt-1 text-[13px] text-ink">{issue.probableNextStep}</p>
+              <p className="mt-1 text-sm text-ink">{issue.probableNextStep}</p>
             </div>
 
             {issue.issueType === 'conflict' &&
             issue.status !== 'resolved' &&
             issue.status !== 'skipped' ? (
               <div className="rounded-lg border border-warning/40 bg-warning-soft px-3 py-3">
-                <p className="text-[13px] font-medium text-ink">Conflict resolution</p>
+                <p className="text-sm font-medium text-ink">Conflict resolution</p>
                 <p className="mt-1 text-xs text-ink-muted">
                   Choose which side wins. Accepting the source writes the source record to the
                   destination with the normal idempotent upsert; keeping the destination writes
@@ -826,6 +838,7 @@ export function IssuesPage() {
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button
                     size="sm"
+                    aria-pressed={conflictDecision === 'accept_source'}
                     variant={conflictDecision === 'accept_source' ? 'primary' : 'secondary'}
                     onClick={() => {
                       setConflictError(null);
@@ -838,6 +851,7 @@ export function IssuesPage() {
                   </Button>
                   <Button
                     size="sm"
+                    aria-pressed={conflictDecision === 'keep_destination'}
                     variant={conflictDecision === 'keep_destination' ? 'primary' : 'secondary'}
                     onClick={() => {
                       setConflictError(null);
@@ -852,14 +866,7 @@ export function IssuesPage() {
 
                 {conflictDecision ? (
                   <div className="mt-3 space-y-2">
-                    {conflictError ? (
-                      <p
-                        role="alert"
-                        className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger"
-                      >
-                        {conflictError}
-                      </p>
-                    ) : null}
+                    <FormError message={conflictError} />
                     <Field
                       label="Note"
                       hint="Optional context stored with the decision and its repair attempt."
@@ -897,7 +904,7 @@ export function IssuesPage() {
             ) : null}
 
             {!issue.canRetry && issue.retryBlockedReason ? (
-              <p className="rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-[13px] text-ink">
+              <p className="rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-ink">
                 {issue.retryBlockedReason}
               </p>
             ) : null}
@@ -916,7 +923,7 @@ export function IssuesPage() {
             {issue.repairAttempts.length > 0 ? (
               <div>
                 <p className="mb-1 text-xs font-medium text-ink-muted">Repair attempts</p>
-                <ul className="space-y-1 text-[13px]">
+                <ul className="space-y-1 text-sm">
                   {issue.repairAttempts.map((attempt) => (
                     <li
                       key={attempt.id}
@@ -942,40 +949,27 @@ export function IssuesPage() {
 
             <div className="border-t border-line pt-4">
               {action === null ? (
-                <p className="text-[13px] text-ink-muted">
+                <p className="text-sm text-ink-muted">
                   Choose an action to continue. Retrying re-runs only this record and records an
                   audit event.
                 </p>
               ) : (
                 <div className="space-y-3">
-                  <p className="text-[13px] font-medium text-ink">
+                  <p className="text-sm font-medium text-ink">
                     {action === 'retry'
                       ? 'Retry this record'
                       : action === 'skip'
                         ? 'Skip this issue'
                         : 'Resolve this issue manually'}
                   </p>
-                  {actionError ? (
-                    <p
-                      role="alert"
-                      className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-[13px] text-danger"
-                    >
-                      {actionError}
-                    </p>
-                  ) : null}
+                  <FormError message={actionError} />
                   {action === 'retry' ? (
-                    <label className="flex items-start gap-2 text-[13px] text-ink">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 h-4 w-4"
-                        checked={replayFromSource}
-                        onChange={(event) => setReplayFromSource(event.target.checked)}
-                      />
-                      <span>
-                        Re-fetch the record from the source instead of writing the stored payload.
-                        The adapter must support reading a single record.
-                      </span>
-                    </label>
+                    <Checkbox
+                      label="Re-fetch from source"
+                      hint="Read the record from the source instead of writing the stored payload. The adapter must support reading a single record."
+                      checked={replayFromSource}
+                      onChange={(event) => setReplayFromSource(event.target.checked)}
+                    />
                   ) : (
                     <>
                       <Field
