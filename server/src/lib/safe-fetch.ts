@@ -21,8 +21,9 @@ import { isIP } from 'node:net';
 import { lookup as dnsLookup, resolve4, resolve6 } from 'node:dns/promises';
 import { connect as netConnect } from 'node:net';
 import type { Socket } from 'node:net';
-import { Agent } from 'node:http';
-import { Agent as HttpsAgent } from 'node:https';
+import { Agent, request as httpRequest } from 'node:http';
+import type { IncomingMessage } from 'node:http';
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 
 export const ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
 
@@ -449,41 +450,42 @@ export async function safeFetch(
             createConnection: pinnedConnect(primary, port),
           } as never);
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-    let response: Response;
+    // node:http(s) honours the agent above; global fetch (undici) ignores it,
+    // which silently disabled the DNS-rebinding pin. The request object also
+    // gives us real timeouts for both the response and the body.
+    const transport = url.protocol === 'https:' ? httpsRequest : httpRequest;
+    let response: IncomingMessage;
     try {
-      response = await fetch(url.toString(), {
-        method,
-        headers,
-        body: options.body,
-        redirect: 'manual',
-        signal: controller.signal,
-        dispatcher: undefined,
-        agent,
-      } as RequestInit & { agent: unknown });
+      response = await new Promise<IncomingMessage>((resolve, reject) => {
+        const req = transport(url, { method, headers, agent }, (res) => resolve(res));
+        req.on('error', reject);
+        req.setTimeout(timeoutMs, () => {
+          req.destroy(Object.assign(new Error('request timeout'), { code: 'ETIMEDOUT' }));
+        });
+        if (options.body !== undefined) req.write(options.body);
+        req.end();
+      });
     } catch (error) {
-      clearTimeout(timer);
       agent.destroy();
-      if (controller.signal.aborted) {
+      if ((error as { code?: string }).code === 'ETIMEDOUT') {
         throw new SsrfBlockedError(
           'timeout',
           `The request to ${safeHostLabel(url)} timed out after ${timeoutMs} ms.`,
         );
       }
       throw normalizeNetworkError(error, url);
-    } finally {
-      clearTimeout(timer);
     }
 
-    if (isRedirect(response.status)) {
-      const location = response.headers.get('location');
+    const status = response.statusCode ?? 0;
+
+    if (isRedirect(status)) {
+      const location = response.headers.location;
+      response.resume(); // drain so the socket can close
       agent.destroy();
       if (!location) {
         throw new SsrfBlockedError(
           'redirect_without_location',
-          `The server answered ${response.status} without a Location header.`,
+          `The server answered ${status} without a Location header.`,
         );
       }
       redirects += 1;
@@ -491,47 +493,62 @@ export async function safeFetch(
         throw new SsrfBlockedError('too_many_redirects', 'The endpoint redirected too many times.');
       }
       // Re-validate the whole next URL (protocol, credentials, port, DNS).
-      currentUrl = new URL(location, url).toString();
+      currentUrl = new URL(String(location), url).toString();
       continue;
     }
 
-    const declaredLength = Number(response.headers.get('content-length') ?? '0');
+    const declaredLength = Number(response.headers['content-length'] ?? '0');
     if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
       agent.destroy();
-      await response.body?.cancel().catch(() => undefined);
+      response.destroy();
       throw new SsrfBlockedError(
         'response_too_large',
         `The response is ${declaredLength} bytes, above the ${maxBytes} byte limit.`,
       );
     }
 
-    const reader = response.body?.getReader();
     const chunks: Buffer[] = [];
     let total = 0;
     let truncated = false;
-    if (reader) {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value) continue;
-        total += value.byteLength;
-        chunks.push(Buffer.from(value));
-        if (total >= maxBytes) {
+    try {
+      response.setTimeout(timeoutMs, () => {
+        response.destroy(Object.assign(new Error('response timeout'), { code: 'ETIMEDOUT' }));
+      });
+      for await (const chunk of response) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+        const room = maxBytes - total;
+        total += buf.length;
+        if (buf.length >= room) {
+          if (room > 0) chunks.push(buf.subarray(0, room));
           truncated = true;
-          await reader.cancel().catch(() => undefined);
+          response.destroy();
           break;
         }
+        chunks.push(buf);
+      }
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'ETIMEDOUT' && !truncated) {
+        agent.destroy();
+        throw normalizeNetworkError(error, url);
+      }
+      if ((error as { code?: string }).code === 'ETIMEDOUT') {
+        agent.destroy();
+        throw new SsrfBlockedError(
+          'timeout',
+          `The response from ${safeHostLabel(url)} timed out after ${timeoutMs} ms.`,
+        );
       }
     }
     agent.destroy();
 
     const headerEntries: Record<string, string> = {};
-    response.headers.forEach((value, key) => {
-      headerEntries[key.toLowerCase()] = value;
-    });
+    for (const [key, value] of Object.entries(response.headers)) {
+      if (value === undefined) continue;
+      headerEntries[key.toLowerCase()] = Array.isArray(value) ? value.join(', ') : String(value);
+    }
 
     return {
-      status: response.status,
+      status,
       headers: headerEntries,
       body: Buffer.concat(chunks).toString('utf8'),
       truncated,
