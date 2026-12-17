@@ -182,3 +182,18 @@ MIT License - see [LICENSE](LICENSE)
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) • [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) • [SECURITY.md](SECURITY.md)
+
+## Firebase
+
+- **Project:** `nexhub-github` (all Nex sites share this project).
+- **Hosting site:** https://syncfix-nex.web.app
+- **Web app:** `SyncFix` (`1:558198861790:web:d944b46fcb737877c1b74f`).
+- **Web config (public by design - the apiKey is not a secret):**
+  ```js
+  { apiKey: "AIzaSyARiystwHlevMcBQQRtmhn6ABlLz72Dzos", authDomain: "nexhub-github.firebaseapp.com",
+    projectId: "nexhub-github", storageBucket: "nexhub-github.firebasestorage.app", messagingSenderId: "558198861790" }
+  ```
+- **Deploy:** `npm run build`, then `firebase deploy --only hosting:syncfix-nex --project nexhub-github`
+  (requires `{ "hosting": { "site": "syncfix-nex", "public": "client/dist" } }` in `firebase.json`).
+- **Authorized domains:** Firebase console -> Authentication -> Settings -> Authorized domains -> add `syncfix-nex.web.app`.
+- **Project quota:** new Firebase projects cannot be created (the org is at its 9-project limit), so new products get another Hosting site inside an existing project.
