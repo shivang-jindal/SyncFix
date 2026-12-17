@@ -1,3 +1,4 @@
+import { LogoMark } from './LogoMark';
 /** AppShell: sidebar, header, organization switcher, profile menu. */
 
 import type { KeyboardEvent, ReactNode } from 'react';
@@ -179,7 +180,7 @@ function Brand({ organizationName }: { organizationName: string }) {
   return (
     <div className="flex items-center gap-2.5 border-b border-line px-4 py-4">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-brand-600 text-white">
-        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" aria-hidden="true"><path d="M5 7h8a3 3 0 0 1 3 3v1M19 17h-8a3 3 0 0 1-3-3v-1M13 5l3 3-3 3M11 13l-3 3 3 3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        <LogoMark />
       </span>
       <span className="min-w-0">
         <span className="block truncate text-sm font-semibold text-ink">SyncFix</span>
