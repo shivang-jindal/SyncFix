@@ -501,6 +501,21 @@ export const acknowledgeDriftSchema = z.object({
   note: z.string().trim().max(500).optional(),
 });
 
+/**
+ * One-click repair of a whole issue pattern.
+ *
+ * The server recomputes the pattern from the database and re-checks each issue;
+ * the client only names it. `retry` and `replay` re-run the sync engine, so the
+ * server caps them per click.
+ */
+export const reconciliationRepairSchema = z.object({
+  syncJobId: uuid,
+  issueType: z.enum(ISSUE_TYPES),
+  errorCode: z.string().trim().max(80).nullable().default(null),
+  action: z.enum(['retry', 'replay', 'resolve_stale', 'acknowledge_drift']),
+  note: z.string().trim().max(500).optional(),
+});
+
 export const resolveConflictSchema = z.object({
   /**
    * `accept_source` writes the source record to the destination (idempotent

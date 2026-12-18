@@ -23,8 +23,9 @@
 - **Per-Record Repair**: Retry / replay / skip / resolve
 - **Repair Audit Trail**: Organization-wide history of every attempt with actor, action and outcome
 - **Schema Drift Dashboard**: Unknown source fields surfaced per job, with an acknowledge workflow
+- **Reconciliation**: Open issues grouped into patterns with a suggested repair, one-click safe repair (stale resolve, drift acknowledge, capped idempotent retry) and per-issue outcomes
 - **Sync Health Metrics**: Success rates with explicit denominators, real recurring-error counts
-- **54 Tests**: Connections, sync jobs, run engine, repair, drift, conflicts, reports (all passing)
+- **59 Tests**: Connections, sync jobs, run engine, repair, drift, conflicts, reconciliation, reports (all passing)
 
 ---
 
@@ -92,6 +93,7 @@ SyncFix/
 - [Schema drift](docs/schema-drift.md) - how unknown source fields are surfaced, stored and acknowledged.
 - [Repair audit trail](docs/repair-audit-trail.md) - every retry/skip/resolve attempt with its actor and outcome.
 - [Conflict resolution](docs/conflict-resolution.md) - accepting the source value vs keeping the destination.
+- [Reconciliation](docs/reconciliation.md) - drift patterns, suggested repairs, and which bulk repairs are safe.
 
 ---
 
@@ -155,7 +157,7 @@ server (`npm run db:seed && npm run dev`).
 | `npm run dev` | Start dev servers (client + server) |
 | `npm run build` | Production build |
 | `npm run verify` | Typecheck + Lint + Test + Build |
-| `npm test` | Unit/integration tests (54 passing, 2 skipped) |
+| `npm test` | Unit/integration tests (59 passing, 2 skipped) |
 | `npm run db:generate` | Generate Drizzle migrations |
 | `npm run db:migrate` | Run migrations |
 | `npm run smoke` | Smoke test against running instance |

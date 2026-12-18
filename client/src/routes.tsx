@@ -11,6 +11,7 @@ import { IssuesPage } from './pages/Issues';
 import { LoginPage } from './pages/Login';
 import { NotFoundPage } from './pages/NotFound';
 import { OrganizationPage } from './pages/Organization';
+import { ReconciliationPage } from './pages/Reconciliation';
 import { ReportsPage } from './pages/Reports';
 import { SyncJobsPage } from './pages/SyncJobs';
 import { SyncRunsPage } from './pages/SyncRuns';
@@ -147,6 +148,7 @@ const routes: RouteObject[] = [
       { path: 'sync-jobs', element: <SyncJobsPage /> },
       { path: 'sync-runs', element: <SyncRunsPage /> },
       { path: 'issues', element: <IssuesPage /> },
+      { path: 'reconciliation', element: <ReconciliationPage /> },
       { path: 'webhook-endpoints', element: <WebhookEndpointsPage /> },
       { path: 'reports', element: <ReportsPage /> },
       { path: 'organization', element: <OrganizationPage /> },

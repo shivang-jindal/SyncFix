@@ -21,6 +21,7 @@ import { ConnectionService } from './services/connection.service.js';
 import { EmailService } from './services/email.service.js';
 import { IssueService } from './services/issue.service.js';
 import { OrganizationService } from './services/organization.service.js';
+import { ReconciliationService } from './services/reconciliation.service.js';
 import { RepairService } from './services/repair.service.js';
 import { ReportService } from './services/report.service.js';
 import { RunEngine } from './services/run-engine.service.js';
@@ -39,6 +40,7 @@ export interface Services {
   issues: IssueService;
   engine: RunEngine;
   repairs: RepairService;
+  reconciliation: ReconciliationService;
   webhooks: WebhookService;
   reports: ReportService;
   email: EmailService;
@@ -84,6 +86,8 @@ export function createServices(options: {
     logger,
   });
 
+  const reconciliation = new ReconciliationService(db, issues, repairs, audit);
+
   const webhooks = new WebhookService({
     db,
     audit,
@@ -111,6 +115,7 @@ export function createServices(options: {
     issues,
     engine,
     repairs,
+    reconciliation,
     webhooks,
     reports,
     email,

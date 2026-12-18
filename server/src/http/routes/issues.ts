@@ -7,6 +7,7 @@ import {
   driftListQuerySchema,
   idParamSchema,
   issueListQuerySchema,
+  reconciliationRepairSchema,
   repairActivityQuerySchema,
   RepairContext,
   resolveConflictSchema,
@@ -51,6 +52,42 @@ export function issueRouter(services: Services): Router {
     asyncHandler(async (req, res) => {
       const query = req.query as never;
       res.json(await services.repairs.activity(req.organization!.id, query));
+    }),
+  );
+
+  /**
+   * Reconciliation summary and pattern-based repair. Registered before
+   * `/:issueId` so the literal path is never read as an issue id.
+   */
+  router.get(
+    '/reconciliation',
+    asyncHandler(async (req, res) => {
+      res.json(await services.reconciliation.summary(req.organization!.id));
+    }),
+  );
+
+  router.post(
+    '/reconciliation/repair',
+    requirePermission('issue.repair'),
+    validate({ body: reconciliationRepairSchema }),
+    asyncHandler(async (req, res) => {
+      const body = req.body as {
+        syncJobId: string;
+        issueType: string;
+        errorCode: string | null;
+        action: 'retry' | 'replay' | 'resolve_stale' | 'acknowledge_drift';
+        note?: string;
+      };
+      res.json(
+        await services.reconciliation.repairPattern({
+          ctx: repairContext(req),
+          syncJobId: body.syncJobId,
+          issueType: body.issueType,
+          errorCode: body.errorCode,
+          action: body.action,
+          ...(body.note ? { note: body.note } : {}),
+        }),
+      );
     }),
   );
 

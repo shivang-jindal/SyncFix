@@ -38,6 +38,11 @@ const NAV: NavItem[] = [
     icon: <Icon path="M10 3 2.5 16h15L10 3ZM10 8v3M10 13.5v.5" />,
   },
   {
+    to: '/reconciliation',
+    label: 'Reconciliation',
+    icon: <Icon path="M3 6h10M3 6l3-3M3 6l3 3M17 14H7M17 14l-3-3M17 14l-3 3" />,
+  },
+  {
     to: '/webhook-endpoints',
     label: 'Webhooks',
     icon: <Icon path="M7 4a3 3 0 0 1 5.2 2H16v4M13 16a3 3 0 0 1-5.2-2H4v-4M5 7l2 2M15 13l-2-2" />,
