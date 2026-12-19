@@ -201,6 +201,35 @@ function isBlockedIpv6(ip: string): { blocked: boolean; reason?: string } {
   return { blocked: false };
 }
 
+function ipv4FromInt(value: number): string {
+  return [value >>> 24, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff].join('.');
+}
+
+/**
+ * Expands an IPv6 literal into its eight 16-bit groups, or returns null when
+ * it is malformed. Handles `::` compression and a dotted-quad tail, so a
+ * transition address cannot dodge the embedded-IPv4 check by being written in
+ * another legal form.
+ */
+function expandIpv6(raw: string): string[] | null {
+  let address = normalizeHost(raw);
+  const dotted = /(\d{1,3}(?:\.\d{1,3}){3})$/.exec(address);
+  if (dotted) {
+    const embedded = ipv4ToInt(dotted[1]!);
+    if (embedded === null) return null;
+    address = `${address.slice(0, dotted.index)}${(embedded >>> 16).toString(16)}:${(embedded & 0xffff).toString(16)}`;
+  }
+
+  const halves = address.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  if (halves.length === 1) return left.length === 8 ? left : null;
+  const right = halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - left.length - right.length;
+  if (missing < 0) return null;
+  return [...left, ...Array<string>(missing).fill('0'), ...right];
+}
+
 /** Returns the embedded IPv4 for ::ffff:x, 64:ff9b::x and 2002:: Tunnel forms. */
 function extractEmbeddedIpv4(address: string): string | null {
   const mappedMatch = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(address);
@@ -209,21 +238,28 @@ function extractEmbeddedIpv4(address: string): string | null {
   if (hexMapped) {
     const high = parseInt(hexMapped[1]!, 16);
     const low = parseInt(hexMapped[2]!, 16);
-    return `${(high >> 8) & 0xff}.${high & 0xff}.${(low >> 8) & 0xff}.${low & 0xff}`;
+    return ipv4FromInt(((high << 16) | low) >>> 0);
   }
-  const nat64 = /^64:ff9b::(\d{1,3}(?:\.\d{1,3}){3})$/.exec(address);
-  if (nat64) return nat64[1]!;
-  const teredo = /^2001:0:([0-9a-f]{4}):([0-9a-f]{4}):([0-9a-f]{4}):([0-9a-f]{4})$/.exec(address);
-  if (teredo) {
-    // Teredo encodes the *client* IPv4 in the last 32 bits, complemented.
-    const words = teredo.slice(1).map((w) => parseInt(w, 16));
-    const last = words[3]!;
-    const third = words[2]!;
-    const a = (~(last >> 8)) & 0xff;
-    const b = (~last) & 0xff;
-    const c = (~(third >> 8)) & 0xff;
-    const d = (~third) & 0xff;
-    return `${a}.${b}.${c}.${d}`;
+
+  const groups = expandIpv6(address);
+  if (groups) {
+    const parsed = groups.map((group) => parseInt(group, 16));
+    if (parsed.some((value) => !Number.isInteger(value))) return null;
+
+    // NAT64 well-known prefix 64:ff9b::/96 (hex or dotted tail).
+    if (
+      parsed[0] === 0x64 &&
+      parsed[1] === 0xff9b &&
+      parsed.slice(2, 6).every((value) => value === 0)
+    ) {
+      return ipv4FromInt(((parsed[6]! << 16) | parsed[7]!) >>> 0);
+    }
+
+    // Teredo 2001:0::/32 encodes the client IPv4 in the last 32 bits,
+    // bitwise complemented.
+    if (parsed[0] === 0x2001 && parsed[1] === 0) {
+      return ipv4FromInt((~((parsed[6]! << 16) | parsed[7]!)) >>> 0);
+    }
   }
   return null;
 }
