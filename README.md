@@ -16,6 +16,7 @@
 - **One-Way Sync**: Source → Destination with field mapping
 - **Transforms**: 17 transform types (trim, concat, hash, template, etc.)
 - **Dry-Run Preview**: See changes before committing
+- **Mapping Preview**: Apply the saved field mappings to a sample record and inspect the transformed destination payload, with no connection call and no write
 - **Idempotent Writes**: Per-record keys, safe retries
 - **Conflict Policies**: Source wins / destination wins / latest / manual
 - **Conflict Resolution Workspace**: Accept source (forced idempotent write) or keep destination, with the decision recorded
@@ -25,7 +26,7 @@
 - **Schema Drift Dashboard**: Unknown source fields surfaced per job, with an acknowledge workflow
 - **Reconciliation**: Open issues grouped into patterns with a suggested repair, one-click safe repair (stale resolve, drift acknowledge, capped idempotent retry) and per-issue outcomes
 - **Sync Health Metrics**: Success rates with explicit denominators, real recurring-error counts
-- **59 Tests**: Connections, sync jobs, run engine, repair, drift, conflicts, reconciliation, reports (all passing)
+- **72 Tests**: Connections, sync jobs, run engine, mapping safety and preview, repair, drift, conflicts, reconciliation, reports (all passing)
 
 ---
 
@@ -157,7 +158,7 @@ server (`npm run db:seed && npm run dev`).
 | `npm run dev` | Start dev servers (client + server) |
 | `npm run build` | Production build |
 | `npm run verify` | Typecheck + Lint + Test + Build |
-| `npm test` | Unit/integration tests (59 passing, 2 skipped) |
+| `npm test` | Unit/integration tests (72 passing, 2 skipped) |
 | `npm run db:generate` | Generate Drizzle migrations |
 | `npm run db:migrate` | Run migrations |
 | `npm run smoke` | Smoke test against running instance |
