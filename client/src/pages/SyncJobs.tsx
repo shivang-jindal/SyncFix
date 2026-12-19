@@ -30,6 +30,7 @@ import {
   Input,
   Select,
   TableSkeleton,
+  Textarea,
 } from '../components/ui';
 import { formatDateTime, formatPercent, relativeTime } from '../lib/format';
 import { messageOf } from '../lib/errors';
@@ -54,6 +55,49 @@ const EMPTY_MAPPING: MappingDraft = {
   transformConfig: {},
   required: false,
 };
+
+interface MappingPreviewResult {
+  fixtureSource: 'local_development_fixture';
+  notice: string;
+  mappings: Array<{
+    sourcePath: string;
+    destinationPath: string;
+    destinationType: string;
+    transformType: string;
+    required: boolean;
+  }>;
+  rows: Array<{
+    index: number;
+    destination: Record<string, unknown>;
+    errors: Array<{ destinationPath: string; message: string }>;
+    unmappedSourceFields: string[];
+  }>;
+  destinationWrites: number;
+}
+
+const DEFAULT_FIXTURE = JSON.stringify(
+  { id: 'cus_123', email: 'ada@example.com', first_name: 'Ada', last_name: 'Lovelace' },
+  null,
+  2,
+);
+
+/** Parses the fixture textarea: one JSON object or an array of objects. */
+function parseFixture(text: string): Array<Record<string, unknown>> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error('The sample is not valid JSON.');
+  }
+  const list = Array.isArray(parsed) ? parsed : [parsed];
+  if (
+    list.length === 0 ||
+    !list.every((entry) => entry !== null && typeof entry === 'object' && !Array.isArray(entry))
+  ) {
+    throw new Error('The sample must be a JSON object or an array of objects.');
+  }
+  return list as Array<Record<string, unknown>>;
+}
 
 interface JobFormState {
   name: string;
@@ -107,6 +151,8 @@ export function SyncJobsPage() {
   const [mappingJob, setMappingJob] = useState<SyncJobListItem | null>(null);
   const [mappingDraft, setMappingDraft] = useState<MappingDraft[]>([]);
   const [mappingError, setMappingError] = useState<string | null>(null);
+  const [fixtureText, setFixtureText] = useState(DEFAULT_FIXTURE);
+  const [fixtureError, setFixtureError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SyncJobListItem | null>(null);
 
   const connections = useQuery({
@@ -134,6 +180,9 @@ export function SyncJobsPage() {
     setMappingError(null);
     setMappingJob(job);
     setMappingDraft([]);
+    setFixtureText(DEFAULT_FIXTURE);
+    setFixtureError(null);
+    preview.reset();
   }
 
   // Seed the editor when a job's mapping set arrives; local edits then win
@@ -219,9 +268,33 @@ export function SyncJobsPage() {
       setMappingJob(null);
       setMappingDraft([]);
       void queryClient.invalidateQueries({ queryKey: ['sync-jobs'] });
+      void queryClient.invalidateQueries({ queryKey: ['sync-job-mappings'] });
     },
     onError: (error) => setMappingError(messageOf(error)),
   });
+
+  /**
+   * Runs the saved mappings against a local fixture. The server never calls a
+   * connection and never writes to the destination for this request, so the
+   * result is a real transform output, not a guess.
+   */
+  const preview = useMutation({
+    mutationFn: (input: { id: string; fixture: Array<Record<string, unknown>> }) =>
+      api.post<MappingPreviewResult>(`/sync-jobs/${input.id}/mappings/preview`, {
+        fixture: input.fixture,
+      }),
+  });
+
+  function runPreview() {
+    if (!mappingJob) return;
+    setFixtureError(null);
+    try {
+      const fixture = parseFixture(fixtureText);
+      preview.mutate({ id: mappingJob.id, fixture });
+    } catch (error) {
+      setFixtureError(messageOf(error));
+    }
+  }
 
   function updateMapping(index: number, patch: Partial<MappingDraft>) {
     setMappingDraft((current) =>
@@ -631,6 +704,8 @@ export function SyncJobsPage() {
           setMappingJob(null);
           setMappingDraft([]);
           setMappingError(null);
+          setFixtureError(null);
+          preview.reset();
         }}
         title={mappingJob ? `Mappings · ${mappingJob.name}` : 'Mappings'}
         description="Each row copies one source field to one destination field, optionally through a named transform. No expressions or code are evaluated."
@@ -643,6 +718,8 @@ export function SyncJobsPage() {
                 setMappingJob(null);
                 setMappingDraft([]);
                 setMappingError(null);
+                setFixtureError(null);
+                preview.reset();
               }}
             >
               Close
@@ -817,6 +894,79 @@ export function SyncJobsPage() {
             >
               Add mapping
             </Button>
+
+            <section
+              aria-labelledby="mapping-preview-heading"
+              className="rounded-md border border-line p-3"
+            >
+              <h3 id="mapping-preview-heading" className="text-sm font-medium text-ink">
+                Preview the saved mappings
+              </h3>
+              <p className="mt-1 text-xs text-ink-subtle">
+                Paste one JSON record (or an array) from the source. The saved mappings are applied
+                locally: no connection is called and nothing is written to the destination. Save
+                first if you edited a row above.
+              </p>
+              <Field label="Sample record" error={fixtureError ?? undefined} className="mt-2">
+                {({ id, describedBy, invalid }) => (
+                  <Textarea
+                    id={id}
+                    rows={6}
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid || undefined}
+                    spellCheck={false}
+                    value={fixtureText}
+                    onChange={(event) => setFixtureText(event.target.value)}
+                  />
+                )}
+              </Field>
+              <div className="mt-2 flex items-center gap-2">
+                <Button
+                  size="sm"
+                  loading={preview.isPending}
+                  disabled={(mappings.data?.mappings.length ?? 0) === 0}
+                  onClick={runPreview}
+                >
+                  Preview
+                </Button>
+                {preview.isError ? (
+                  <p role="alert" className="text-xs text-danger">
+                    {messageOf(preview.error)}
+                  </p>
+                ) : null}
+              </div>
+
+              {preview.data ? (
+                <div className="mt-3 space-y-3">
+                  <p className="text-xs text-ink-subtle">{preview.data.notice}</p>
+                  {preview.data.rows.map((row) => (
+                    <div key={row.index} className="rounded border border-line bg-surface-sunken p-2">
+                      <p className="text-xs font-medium text-ink-muted">Record {row.index + 1}</p>
+                      <pre className="mt-1 overflow-x-auto text-xs text-ink">
+                        {JSON.stringify(row.destination, null, 2)}
+                      </pre>
+                      {row.errors.length > 0 ? (
+                        <ul className="mt-1 space-y-0.5 text-xs text-danger">
+                          {row.errors.map((error) => (
+                            <li key={error.destinationPath}>
+                              {error.destinationPath}: {error.message}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {row.unmappedSourceFields.length > 0 ? (
+                        <p className="mt-1 text-xs text-warning">
+                          Not mapped, so not written: {row.unmappedSourceFields.join(', ')}
+                        </p>
+                      ) : null}
+                    </div>
+                  ))}
+                  <p className="text-xs text-ink-subtle">
+                    {preview.data.destinationWrites} destination write(s) performed.
+                  </p>
+                </div>
+              ) : null}
+            </section>
           </div>
         )}
       </Modal>

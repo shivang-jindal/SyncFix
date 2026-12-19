@@ -29,9 +29,10 @@ const mappingsBody = z.object({
 });
 
 const previewBody = z.object({
-  filename: z.string().trim().min(1).max(200),
-  csv: z.string().min(1, 'The CSV file is empty').max(2 * 1024 * 1024, 'The file is larger than 2 MB'),
-  mapping: z.record(z.string()).default({}),
+  fixture: z
+    .array(z.record(z.string(), z.unknown()))
+    .min(1, 'Provide at least one sample record')
+    .max(25, 'At most 25 sample records are previewed at once'),
 });
 
 const enableBody = z.object({ enabled: z.boolean() });
@@ -214,7 +215,10 @@ export function syncJobRouter(services: Services): Router {
     }),
   );
 
-  router.get(
+  // POST, not GET: the fixture travels in the body, and a browser cannot send
+  // a body with GET (fetch rejects it), which made this endpoint unreachable
+  // from the web client.
+  router.post(
     '/:jobId/mappings/preview',
     requirePermission('mapping.view'),
     validate({ params: jobParams, body: previewBody }),
