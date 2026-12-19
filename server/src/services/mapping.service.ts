@@ -37,13 +37,19 @@ export function readPath(value: unknown, path: string): unknown {
       const index = Number(segment);
       current = Number.isInteger(index) ? current[index] : undefined;
     } else if (typeof current === 'object') {
-      current = (current as Record<string, unknown>)[segment];
+      // Own properties only: a source payload must never expose the
+      // prototype chain (constructor, toString, ...) to a mapping.
+      const record = current as Record<string, unknown>;
+      current = Object.prototype.hasOwnProperty.call(record, segment) ? record[segment] : undefined;
     } else {
       return undefined;
     }
   }
   return current;
 }
+
+/** Path segments that would mutate a prototype instead of a payload. */
+const FORBIDDEN_PATH_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /** Writes a dotted path, creating intermediate objects. Never evaluates code. */
 export function writePath(target: Record<string, unknown>, path: string, value: unknown): void {
@@ -54,15 +60,24 @@ export function writePath(target: Record<string, unknown>, path: string, value: 
   if (segments.length === 0) return;
 
   let cursor: Record<string, unknown> = target;
-  for (let index = 0; index < segments.length - 1; index += 1) {
+  for (let index = 0; index < segments.length; index += 1) {
     const segment = segments[index]!;
+    if (FORBIDDEN_PATH_SEGMENTS.has(segment.toLowerCase())) {
+      throw new TransformError(`The path segment "${segment}" is not allowed in a destination path.`);
+    }
+    if (index === segments.length - 1) {
+      cursor[segment] = value;
+      continue;
+    }
+    // A numeric next segment means the path asked for an array index
+    // (`items[0].sku`), so create an array rather than an object with a "0" key.
+    const nextIsIndex = /^\d+$/.test(segments[index + 1]!);
     const next = cursor[segment];
-    if (!next || typeof next !== 'object' || Array.isArray(next)) {
-      cursor[segment] = {};
+    if (!next || typeof next !== 'object' || Array.isArray(next) !== nextIsIndex) {
+      cursor[segment] = nextIsIndex ? [] : {};
     }
     cursor = cursor[segment] as Record<string, unknown>;
   }
-  cursor[segments[segments.length - 1]!] = value;
 }
 
 /* -------------------------------------------------------------------------- */

@@ -328,6 +328,20 @@ export const syncMappingInputSchema = z
         message: 'Use letters, numbers, dots, dashes or bracket indexes',
       });
     }
+    const destinationSegments = value.destinationPath
+      .replace(/\[(\d+)\]/g, '.$1')
+      .split('.')
+      .filter((segment) => segment.length > 0);
+    const forbiddenSegment = destinationSegments.find((segment) =>
+      ['__proto__', 'constructor', 'prototype'].includes(segment.toLowerCase()),
+    );
+    if (forbiddenSegment) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['destinationPath'],
+        message: `"${forbiddenSegment}" cannot be used in a destination path`,
+      });
+    }
     const configKeys = Object.keys(value.transformConfig);
     for (const key of configKeys) {
       if (!ALLOWED_TRANSFORM_CONFIG_KEYS.has(key)) {
