@@ -2,18 +2,32 @@ import { describe, it, expect } from 'vitest';
 import {
   formatMinorAsDecimal,
   multiplyMinor,
+  parseToMinor,
   sumMinor,
   SUPPORTED_CURRENCIES,
 } from './money.js';
 
 describe('Money Utilities', () => {
   describe('parseToMinor', () => {
-    it.skip('should parse valid money strings to minor units', () => {
-      // Behavior varies between test environments - skipping until resolved
+    it('should parse valid money strings to minor units', () => {
+      expect(parseToMinor('12.34', 'USD')).toBe(1234);
+      expect(parseToMinor('0', 'USD')).toBe(0);
+      expect(parseToMinor('-5.05', 'USD')).toBe(-505);
+      expect(parseToMinor('100', 'JPY')).toBe(100);
+      expect(parseToMinor('1.234', 'BHD')).toBe(1234);
     });
 
-    it.skip('should return null for invalid strings', () => {
-      // Behavior varies between test environments - skipping until resolved
+    it('should round half away from zero', () => {
+      expect(parseToMinor('10.005', 'USD')).toBe(1001);
+      expect(parseToMinor('-10.005', 'USD')).toBe(-1001);
+      expect(parseToMinor('10.004', 'USD')).toBe(1000);
+    });
+
+    it('should return null for invalid strings', () => {
+      expect(parseToMinor('', 'USD')).toBeNull();
+      expect(parseToMinor('abc', 'USD')).toBeNull();
+      expect(parseToMinor('1.2.3', 'USD')).toBeNull();
+      expect(parseToMinor('1e5', 'USD')).toBeNull();
     });
   });
 
