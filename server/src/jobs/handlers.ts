@@ -20,6 +20,19 @@ export type JobHandler = (
   payload: Record<string, unknown>,
 ) => Promise<JobOutcome>;
 
+const SEVERITY_RANK: Record<string, number> = { info: 1, warning: 2, critical: 3 };
+
+/**
+ * `notifyOnSeverity` is a minimum, not an exact match: an issue at or above
+ * the configured severity notifies. Unknown severities are treated as
+ * `warning` so a typo can neither silence nor over-send notifications.
+ */
+export function meetsSeverityThreshold(severity: string, threshold: string): boolean {
+  const rank = SEVERITY_RANK[severity] ?? SEVERITY_RANK.warning!;
+  const minimum = SEVERITY_RANK[threshold] ?? SEVERITY_RANK.critical!;
+  return rank >= minimum;
+}
+
 /* -------------------------------------------------------------------------- */
 /* sync.run - execute one job                                                  */
 /* -------------------------------------------------------------------------- */
@@ -187,8 +200,7 @@ const notifyIssueOpened: JobHandler = async (services, payload) => {
   }
 
   const severity = String(payload.severity ?? 'warning');
-  const order: Record<string, number> = { info: 1, warning: 2, critical: 3 };
-  if (order[severity] ?? 2 < (order[settings?.notifyOnSeverity ?? 'critical'] ?? 3)) {
+  if (!meetsSeverityThreshold(severity, settings?.notifyOnSeverity ?? 'critical')) {
     return { message: `Severity "${severity}" is below the configured threshold; no email sent.` };
   }
 
