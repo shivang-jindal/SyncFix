@@ -25,8 +25,9 @@
 - **Repair Audit Trail**: Organization-wide history of every attempt with actor, action and outcome
 - **Schema Drift Dashboard**: Unknown source fields surfaced per job, with an acknowledge workflow
 - **Reconciliation**: Open issues grouped into patterns with a suggested repair, one-click safe repair (stale resolve, drift acknowledge, capped idempotent retry) and per-issue outcomes
+- **CSV Export**: Download the filtered issue queue as CSV, with formula-injection protection on every cell
 - **Sync Health Metrics**: Success rates with explicit denominators, real recurring-error counts
-- **72 Tests**: Connections, sync jobs, run engine, mapping safety and preview, repair, drift, conflicts, reconciliation, reports (all passing)
+- **84 Tests**: Connections, sync jobs, run engine, mapping safety and preview, repair, drift, conflicts, reconciliation, reports, notifications, CSV export (all passing)
 
 ---
 
@@ -158,7 +159,7 @@ server (`npm run db:seed && npm run dev`).
 | `npm run dev` | Start dev servers (client + server) |
 | `npm run build` | Production build |
 | `npm run verify` | Typecheck + Lint + Test + Build |
-| `npm test` | Unit/integration tests (72 passing, 2 skipped) |
+| `npm test` | Unit/integration tests (84 passing) |
 | `npm run db:generate` | Generate Drizzle migrations |
 | `npm run db:migrate` | Run migrations |
 | `npm run smoke` | Smoke test against running instance |

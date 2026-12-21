@@ -6,7 +6,9 @@ import {
   DESTRUCTIVE_REPAIR_PHRASE,
   driftListQuerySchema,
   idParamSchema,
+  issueExportQuerySchema,
   issueListQuerySchema,
+  ISSUE_TYPE_LABELS,
   reconciliationRepairSchema,
   repairActivityQuerySchema,
   RepairContext,
@@ -14,6 +16,7 @@ import {
   resolveIssueSchema,
   retryIssueSchema,
   skipIssueSchema,
+  toCsv,
 } from '@syncfix/shared';
 
 import type { Services } from '../../container.js';
@@ -52,6 +55,60 @@ export function issueRouter(services: Services): Router {
     asyncHandler(async (req, res) => {
       const query = req.query as never;
       res.json(await services.repairs.activity(req.organization!.id, query));
+    }),
+  );
+
+  /**
+   * CSV export of the queue with the same filters as the list view. Cells go
+   * through the shared escaper, so a message starting with `=` cannot become a
+   * spreadsheet formula. Registered before `/:issueId`.
+   */
+  router.get(
+    '/export',
+    validate({ query: issueExportQuerySchema }),
+    asyncHandler(async (req, res) => {
+      const query = req.query as never;
+      const rows = await services.issues.exportRows(req.organization!.id, query);
+      const csv = toCsv(
+        rows.map((issue) => [
+          issue.id,
+          ISSUE_TYPE_LABELS[issue.issueType] ?? issue.issueType,
+          issue.severity,
+          issue.status,
+          issue.syncJobName,
+          issue.recordKey,
+          issue.errorCode,
+          issue.safeMessage,
+          issue.attemptCount,
+          issue.canRetry ? 'yes' : 'no',
+          issue.firstSeenAt,
+          issue.lastSeenAt,
+          issue.resolvedAt,
+          issue.resolutionReason,
+        ]),
+        [
+          'Issue ID',
+          'Type',
+          'Severity',
+          'Status',
+          'Sync job',
+          'Record key',
+          'Error code',
+          'Message',
+          'Attempts',
+          'Retryable',
+          'First seen',
+          'Last seen',
+          'Resolved at',
+          'Resolution',
+        ],
+      );
+      const filename = `syncfix-issues-${new Date().toISOString().slice(0, 10)}.csv`;
+      res
+        .status(200)
+        .setHeader('content-type', 'text/csv; charset=utf-8')
+        .setHeader('content-disposition', `attachment; filename="${filename}"`)
+        .send(csv);
     }),
   );
 

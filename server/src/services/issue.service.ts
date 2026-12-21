@@ -38,9 +38,8 @@ import type { AuditService } from './audit.service.js';
 
 const _SEVERITY_RANK: Record<IssueSeverity, number> = { critical: 3, warning: 2, info: 1 };
 
-export interface IssueListQuery {
-  page: number;
-  pageSize: number;
+/** The filters and ordering shared by the issue list and its CSV export. */
+export interface IssueFilterQuery {
   q?: string;
   syncJobId?: string;
   issueType?: string;
@@ -50,6 +49,15 @@ export interface IssueListQuery {
   firstSeenTo?: string;
   sort: string;
   order: 'asc' | 'desc';
+}
+
+export interface IssueListQuery extends IssueFilterQuery {
+  page: number;
+  pageSize: number;
+}
+
+export interface IssueExportQuery extends IssueFilterQuery {
+  limit: number;
 }
 
 export interface DriftListQuery {
@@ -188,7 +196,7 @@ export class IssueService {
     return row;
   }
 
-  async list(organizationId: string, query: IssueListQuery): Promise<Paginated<IssueListItem>> {
+  private filters(organizationId: string, query: IssueFilterQuery): SQL[] {
     const filters: SQL[] = [eq(syncIssues.organizationId, organizationId)];
     if (query.syncJobId) filters.push(eq(syncIssues.syncJobId, query.syncJobId));
     if (query.issueType && query.issueType !== 'all') filters.push(eq(syncIssues.issueType, query.issueType));
@@ -202,8 +210,10 @@ export class IssueService {
         sql`(lower(${syncIssues.safeMessage}) like ${pattern} or lower(coalesce(${syncIssues.recordKey}, '')) like ${pattern})`,
       );
     }
+    return filters;
+  }
 
-    const where = and(...filters);
+  private order(query: IssueFilterQuery): SQL {
     const sortColumn =
       query.sort === 'first_seen_at'
         ? syncIssues.firstSeenAt
@@ -215,10 +225,14 @@ export class IssueService {
     const direction = query.order === 'asc' ? asc : desc;
     // Severity is an enum with a deliberate rank; sorting it alphabetically
     // would put "warning" above "critical". Every other sort is a plain column.
-    const orderBy =
-      query.sort === 'severity'
-        ? sql`case ${syncIssues.severity} when 'critical' then 3 when 'warning' then 2 else 1 end ${query.order === 'asc' ? sql`asc` : sql`desc`}`
-        : direction(sortColumn);
+    return query.sort === 'severity'
+      ? sql`case ${syncIssues.severity} when 'critical' then 3 when 'warning' then 2 else 1 end ${query.order === 'asc' ? sql`asc` : sql`desc`}`
+      : direction(sortColumn);
+  }
+
+  async list(organizationId: string, query: IssueListQuery): Promise<Paginated<IssueListItem>> {
+    const where = and(...this.filters(organizationId, query));
+    const orderBy = this.order(query);
 
     const rows = await this.db
       .select({
@@ -245,6 +259,24 @@ export class IssueService {
       total,
       totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
     };
+  }
+
+  /**
+   * Every issue matching the current filters, for the CSV export. The same
+   * filters and ordering as the queue view, capped by the caller's `limit`.
+   */
+  async exportRows(
+    organizationId: string,
+    query: IssueExportQuery,
+  ): Promise<IssueListItem[]> {
+    const rows = await this.db
+      .select({ issue: syncIssues, jobName: syncJobs.name })
+      .from(syncIssues)
+      .innerJoin(syncJobs, eq(syncJobs.id, syncIssues.syncJobId))
+      .where(and(...this.filters(organizationId, query)))
+      .orderBy(this.order(query))
+      .limit(query.limit);
+    return rows.map((row) => toListItem(row.issue, row.jobName));
   }
 
   /**

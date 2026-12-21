@@ -36,6 +36,7 @@ import {
   Tabs,
   Textarea,
 } from '../components/ui';
+import { apiDownload } from '../lib/api';
 import { formatDateTime, formatNumber, relativeTime } from '../lib/format';
 import { messageOf } from '../lib/errors';
 import { useOrgApi } from '../lib/orgApi';
@@ -84,6 +85,7 @@ export function IssuesPage() {
   const [confirmation, setConfirmation] = useState('');
   const [replayFromSource, setReplayFromSource] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   // Schema drift view
   const [driftStatus, setDriftStatus] = useState<'open' | 'all'>('open');
@@ -243,6 +245,26 @@ export function IssuesPage() {
     setSelectedId(issueId);
   }
 
+  /** Downloads the queue as CSV with exactly the filters currently on screen. */
+  async function exportIssues() {
+    setExporting(true);
+    try {
+      const params = new URLSearchParams({
+        status,
+        severity,
+        issueType,
+        sort: 'last_seen_at',
+        order: 'desc',
+      });
+      if (search.trim()) params.set('q', search.trim());
+      await apiDownload(`${api.base}/issues/export?${params.toString()}`, 'syncfix-issues.csv');
+    } catch (error) {
+      toast.error(messageOf(error));
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const items = issues.data?.items ?? [];
   const issue = detail.data?.issue ?? null;
   const driftItems = drift.data?.items ?? [];
@@ -346,6 +368,15 @@ export function IssuesPage() {
             <p className="mb-2 text-xs text-ink-subtle">
               {issues.data ? `${formatNumber(issues.data.total)} issue(s)` : 'Loading…'}
             </p>
+            <Button
+              size="sm"
+              className="mb-2 ml-auto"
+              loading={exporting}
+              title="Download this filtered queue as a CSV file."
+              onClick={() => void exportIssues()}
+            >
+              Export CSV
+            </Button>
           </div>
 
           {issues.isPending ? (

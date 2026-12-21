@@ -483,6 +483,14 @@ export const issueListQuerySchema = paginationSchema.extend({
   order: z.enum(['asc', 'desc']).default('desc'),
 });
 
+/**
+ * CSV export of the issue queue: the same filters as the list, without paging,
+ * plus a hard row cap so one request cannot stream an unbounded table.
+ */
+export const issueExportQuerySchema = issueListQuerySchema
+  .omit({ page: true, pageSize: true })
+  .extend({ limit: z.coerce.number().int().min(1).max(10_000).default(5_000) });
+
 export const retryIssueSchema = z.object({
   /** Set for "replay": re-fetch this record from the source. */
   replayFromSource: z.boolean().default(false),
